@@ -1,5 +1,6 @@
 import React, { createContext, useContext, useState, useEffect } from 'react';
 import { DailyDutyReport, DailyStatisticsReport, ProductivityTargets } from '../types';
+import { supabase } from '../supabaseClient';
 
 interface ProductivityContextType {
   dutyReports: DailyDutyReport[];
@@ -15,9 +16,9 @@ interface ProductivityContextType {
 const ProductivityContext = createContext<ProductivityContextType | undefined>(undefined);
 
 export const ProductivityProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
-  const [dutyReports, setDutyReports] = useState<DailyDutyReport[]>([]);
-  const [statsReports, setStatsReports] = useState<DailyStatisticsReport[]>([]);
-  const [targets, setTargets] = useState<ProductivityTargets>({
+  const [dutyReports, setDutyReportsState] = useState<DailyDutyReport[]>([]);
+  const [statsReports, setStatsReportsState] = useState<DailyStatisticsReport[]>([]);
+  const [targets, setTargetsState] = useState<ProductivityTargets>({
     ultrasound: 160,
     holterHA: 24,
     holterECG: 45,
@@ -25,28 +26,41 @@ export const ProductivityProvider: React.FC<{ children: React.ReactNode }> = ({ 
     respiratoryFunction: 120,
     jointInjection: 30,
   });
-  const [avgTreatmentDays, setAvgTreatmentDays] = useState<number>(7);
+  const [avgTreatmentDays, setAvgTreatmentDaysState] = useState<number>(7);
 
   useEffect(() => {
-    const savedDuty = localStorage.getItem('dutyReports');
-    if (savedDuty) setDutyReports(JSON.parse(savedDuty));
-    const savedStats = localStorage.getItem('statsReports');
-    if (savedStats) setStatsReports(JSON.parse(savedStats));
-    const savedTargets = localStorage.getItem('productivityTargets');
-    if (savedTargets) setTargets(JSON.parse(savedTargets));
-    const savedAvgDays = localStorage.getItem('avgTreatmentDays');
-    if (savedAvgDays) setAvgTreatmentDays(JSON.parse(savedAvgDays));
+    const fetchData = async () => {
+      const { data: dutyData } = await supabase.from('duty_reports').select('report_data');
+      if (dutyData) setDutyReportsState(dutyData.map(d => d.report_data));
+
+      const { data: statsData } = await supabase.from('stats_reports').select('stats_data');
+      if (statsData) setStatsReportsState(statsData.map(d => d.stats_data));
+
+      const { data: targetsData } = await supabase.from('productivity_targets').select('targets_data').single();
+      if (targetsData) setTargetsState(targetsData.targets_data);
+    };
+    fetchData();
   }, []);
 
-  useEffect(() => {
-    localStorage.setItem('dutyReports', JSON.stringify(dutyReports));
-    localStorage.setItem('statsReports', JSON.stringify(statsReports));
-    localStorage.setItem('productivityTargets', JSON.stringify(targets));
-    localStorage.setItem('avgTreatmentDays', JSON.stringify(avgTreatmentDays));
-  }, [dutyReports, statsReports, targets, avgTreatmentDays]);
+  const setDutyReports = async (reports: DailyDutyReport[]) => {
+    setDutyReportsState(reports);
+    await supabase.from('duty_reports').delete().neq('id', '00000000-0000-0000-0000-000000000000');
+    await supabase.from('duty_reports').insert(reports.map(r => ({ report_data: r })));
+  };
+
+  const setStatsReports = async (reports: DailyStatisticsReport[]) => {
+    setStatsReportsState(reports);
+    await supabase.from('stats_reports').delete().neq('id', '00000000-0000-0000-0000-000000000000');
+    await supabase.from('stats_reports').insert(reports.map(r => ({ stats_data: r })));
+  };
+
+  const setTargets = async (newTargets: ProductivityTargets) => {
+    setTargetsState(newTargets);
+    await supabase.from('productivity_targets').upsert({ id: '00000000-0000-0000-0000-000000000000', targets_data: newTargets });
+  };
 
   return (
-    <ProductivityContext.Provider value={{ dutyReports, setDutyReports, statsReports, setStatsReports, targets, setTargets, avgTreatmentDays, setAvgTreatmentDays }}>
+    <ProductivityContext.Provider value={{ dutyReports, setDutyReports, statsReports, setStatsReports, targets, setTargets, avgTreatmentDays, setAvgTreatmentDays: setAvgTreatmentDaysState }}>
       {children}
     </ProductivityContext.Provider>
   );
