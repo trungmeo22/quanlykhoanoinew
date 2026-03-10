@@ -1,0 +1,841 @@
+import React, { useState, useEffect, useRef } from 'react';
+import { ArrowLeft, Plus, Search, Edit2, Trash2, Save, X, AlertCircle, FileDown, User, Calendar, PlusCircle, Clock } from 'lucide-react';
+import { format, parseISO, subDays, isAfter } from 'date-fns';
+import html2pdf from 'html2pdf.js';
+
+interface TransferPatient {
+  id: string;
+  name: string;
+  age: string;
+  room: string;
+  diagnosis: string;
+  transferTo: string;
+}
+
+interface PatientEvent {
+  id: string;
+  time: string;
+  description: string;
+}
+
+interface ProgressPatient {
+  id: string;
+  name: string;
+  room: string;
+  events: PatientEvent[];
+}
+
+interface NewPatient {
+  id: string;
+  name: string;
+  age: string;
+  room: string;
+  diagnosis: string;
+}
+
+export interface DutyReport {
+  id: string;
+  date: string;
+  doctor: string;
+  nurses: string;
+  stats: {
+    old: string;
+    in: string;
+    out: string;
+    transferDept: string;
+    transferHosp: string;
+    remaining: string;
+  };
+  transferPatients: TransferPatient[];
+  progressPatients: ProgressPatient[];
+  newPatients: NewPatient[];
+  otherIssues: string;
+  signature: string;
+  createdAt: string;
+}
+
+interface DutyReportManagementProps {
+  onBack: () => void;
+}
+
+const DEFAULT_OTHER_ISSUES = "An ninh trật tự ổn định, tài sản khoa phòng đầy đủ";
+
+export default function DutyReportManagement({ onBack }: DutyReportManagementProps) {
+  const [reports, setReports] = useState<DutyReport[]>([]);
+  const [searchTerm, setSearchTerm] = useState('');
+  const [showForm, setShowForm] = useState(false);
+  const [deleteConfirm, setDeleteConfirm] = useState<string | null>(null);
+  const [isGeneratingPDF, setIsGeneratingPDF] = useState(false);
+  const pdfRef = useRef<HTMLDivElement>(null);
+  const [reportToPrint, setReportToPrint] = useState<DutyReport | null>(null);
+
+  // Form State
+  const [formData, setFormData] = useState<Partial<DutyReport>>({
+    date: format(new Date(), 'yyyy-MM-dd'),
+    doctor: '',
+    nurses: '',
+    stats: { old: '', in: '', out: '', transferDept: '', transferHosp: '', remaining: '' },
+    transferPatients: [],
+    progressPatients: [],
+    newPatients: [],
+    otherIssues: DEFAULT_OTHER_ISSUES,
+    signature: ''
+  });
+
+  useEffect(() => {
+    const savedReports = localStorage.getItem('duty_reports');
+    if (savedReports) {
+      setReports(JSON.parse(savedReports));
+    }
+  }, []);
+
+  // Effect to trigger PDF generation after state update
+  useEffect(() => {
+    if (reportToPrint && pdfRef.current) {
+      generatePDF();
+    }
+  }, [reportToPrint]);
+
+  const saveReports = (newReports: DutyReport[]) => {
+    setReports(newReports);
+    localStorage.setItem('duty_reports', JSON.stringify(newReports));
+  };
+
+  const handleSave = () => {
+    if (!formData.date || !formData.doctor) {
+      alert('Vui lòng nhập ngày báo cáo và bác sĩ trực');
+      return;
+    }
+
+    const newReport: DutyReport = {
+      id: formData.id || Date.now().toString(),
+      date: formData.date || format(new Date(), 'yyyy-MM-dd'),
+      doctor: formData.doctor || '',
+      nurses: formData.nurses || '',
+      stats: formData.stats || { old: '', in: '', out: '', transferDept: '', transferHosp: '', remaining: '' },
+      transferPatients: formData.transferPatients || [],
+      progressPatients: formData.progressPatients || [],
+      newPatients: formData.newPatients || [],
+      otherIssues: formData.otherIssues || DEFAULT_OTHER_ISSUES,
+      signature: formData.signature || '',
+      createdAt: formData.createdAt || new Date().toISOString()
+    };
+
+    if (formData.id) {
+      saveReports(reports.map(r => r.id === formData.id ? newReport : r));
+    } else {
+      saveReports([newReport, ...reports]);
+    }
+    
+    setShowForm(false);
+    resetForm();
+  };
+
+  const handleDelete = (id: string) => {
+    saveReports(reports.filter(r => r.id !== id));
+    setDeleteConfirm(null);
+  };
+
+  const resetForm = () => {
+    setFormData({
+      date: format(new Date(), 'yyyy-MM-dd'),
+      doctor: '',
+      nurses: '',
+      stats: { old: '', in: '', out: '', transferDept: '', transferHosp: '', remaining: '' },
+      transferPatients: [],
+      progressPatients: [],
+      newPatients: [],
+      otherIssues: DEFAULT_OTHER_ISSUES,
+      signature: ''
+    });
+  };
+
+  const handleDownloadPDF = (report: DutyReport) => {
+    setReportToPrint(report);
+  };
+
+  const generatePDF = async () => {
+    if (!pdfRef.current || !reportToPrint) return;
+    
+    setIsGeneratingPDF(true);
+    
+    const element = pdfRef.current;
+    element.style.display = 'block'; // Make it visible for html2pdf
+    
+    const opt = {
+      margin:       15,
+      filename:     `Bao_Cao_Truc_${format(parseISO(reportToPrint.date), 'dd_MM_yyyy')}.pdf`,
+      image:        { type: 'jpeg', quality: 0.98 },
+      html2canvas:  { scale: 2, useCORS: true },
+      jsPDF:        { unit: 'mm', format: 'a4', orientation: 'portrait' }
+    };
+
+    try {
+      await html2pdf().set(opt).from(element).save();
+    } catch (error) {
+      console.error('Error generating PDF:', error);
+      alert('Có lỗi xảy ra khi tạo PDF');
+    } finally {
+      element.style.display = 'none';
+      setIsGeneratingPDF(false);
+      setReportToPrint(null);
+    }
+  };
+
+  // Filter records (default last 3 days if no search)
+  const threeDaysAgo = subDays(new Date(), 3);
+  
+  const filteredRecords = reports.filter(record => {
+    const matchesSearch = 
+      record.doctor.toLowerCase().includes(searchTerm.toLowerCase()) ||
+      record.nurses.toLowerCase().includes(searchTerm.toLowerCase());
+
+    if (searchTerm) return matchesSearch;
+    
+    // If no search, show last 3 days
+    return isAfter(parseISO(record.date), threeDaysAgo) || record.date === format(new Date(), 'yyyy-MM-dd');
+  }).sort((a, b) => new Date(b.date).getTime() - new Date(a.date).getTime());
+
+  // Helper functions for form arrays
+  const addTransferPatient = () => {
+    setFormData(prev => ({
+      ...prev,
+      transferPatients: [...(prev.transferPatients || []), { id: Date.now().toString(), name: '', age: '', room: '', diagnosis: '', transferTo: '' }]
+    }));
+  };
+
+  const updateTransferPatient = (id: string, field: keyof TransferPatient, value: string) => {
+    setFormData(prev => ({
+      ...prev,
+      transferPatients: prev.transferPatients?.map(p => p.id === id ? { ...p, [field]: value } : p)
+    }));
+  };
+
+  const removeTransferPatient = (id: string) => {
+    setFormData(prev => ({
+      ...prev,
+      transferPatients: prev.transferPatients?.filter(p => p.id !== id)
+    }));
+  };
+
+  const addProgressPatient = () => {
+    setFormData(prev => ({
+      ...prev,
+      progressPatients: [...(prev.progressPatients || []), { id: Date.now().toString(), name: '', room: '', events: [] }]
+    }));
+  };
+
+  const updateProgressPatient = (id: string, field: keyof ProgressPatient, value: string) => {
+    setFormData(prev => ({
+      ...prev,
+      progressPatients: prev.progressPatients?.map(p => p.id === id ? { ...p, [field]: value } : p)
+    }));
+  };
+
+  const removeProgressPatient = (id: string) => {
+    setFormData(prev => ({
+      ...prev,
+      progressPatients: prev.progressPatients?.filter(p => p.id !== id)
+    }));
+  };
+
+  const addEvent = (patientId: string) => {
+    setFormData(prev => ({
+      ...prev,
+      progressPatients: prev.progressPatients?.map(p => {
+        if (p.id === patientId) {
+          return { ...p, events: [...p.events, { id: Date.now().toString(), time: '', description: '' }] };
+        }
+        return p;
+      })
+    }));
+  };
+
+  const updateEvent = (patientId: string, eventId: string, field: keyof PatientEvent, value: string) => {
+    setFormData(prev => ({
+      ...prev,
+      progressPatients: prev.progressPatients?.map(p => {
+        if (p.id === patientId) {
+          return { ...p, events: p.events.map(e => e.id === eventId ? { ...e, [field]: value } : e) };
+        }
+        return p;
+      })
+    }));
+  };
+
+  const removeEvent = (patientId: string, eventId: string) => {
+    setFormData(prev => ({
+      ...prev,
+      progressPatients: prev.progressPatients?.map(p => {
+        if (p.id === patientId) {
+          return { ...p, events: p.events.filter(e => e.id !== eventId) };
+        }
+        return p;
+      })
+    }));
+  };
+
+  const addNewPatient = () => {
+    setFormData(prev => ({
+      ...prev,
+      newPatients: [...(prev.newPatients || []), { id: Date.now().toString(), name: '', age: '', room: '', diagnosis: '' }]
+    }));
+  };
+
+  const updateNewPatient = (id: string, field: keyof NewPatient, value: string) => {
+    setFormData(prev => ({
+      ...prev,
+      newPatients: prev.newPatients?.map(p => p.id === id ? { ...p, [field]: value } : p)
+    }));
+  };
+
+  const removeNewPatient = (id: string) => {
+    setFormData(prev => ({
+      ...prev,
+      newPatients: prev.newPatients?.filter(p => p.id !== id)
+    }));
+  };
+
+  const renderForm = () => (
+    <div className="bg-white dark:bg-gray-800 rounded-2xl shadow-sm border border-gray-200 dark:border-gray-700 overflow-hidden">
+      <div className="p-4 md:p-6 border-b border-gray-200 dark:border-gray-700 flex justify-between items-center bg-gray-50 dark:bg-gray-800/50">
+        <h2 className="text-xl font-bold text-gray-900 dark:text-white">
+          {formData.id ? 'Sửa báo cáo trực' : 'Thêm báo cáo trực'}
+        </h2>
+        <button 
+          onClick={() => { setShowForm(false); resetForm(); }}
+          className="p-2 text-gray-400 hover:text-gray-600 dark:hover:text-gray-300 rounded-full hover:bg-gray-200 dark:hover:bg-gray-700 transition-colors"
+        >
+          <X className="w-5 h-5" />
+        </button>
+      </div>
+
+      <div className="p-4 md:p-6 space-y-8 max-h-[70vh] overflow-y-auto">
+        {/* I. THÀNH PHẦN TRỰC */}
+        <section>
+          <h3 className="text-lg font-bold text-blue-600 dark:text-blue-400 mb-4 flex items-center">
+            <span className="bg-blue-100 dark:bg-blue-900/50 text-blue-700 dark:text-blue-300 w-8 h-8 rounded-lg flex items-center justify-center mr-3">I</span>
+            THÀNH PHẦN TRỰC
+          </h3>
+          <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+            <div>
+              <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">Ngày báo cáo *</label>
+              <input
+                type="date"
+                value={formData.date}
+                onChange={(e) => setFormData({...formData, date: e.target.value})}
+                className="w-full px-4 py-2 rounded-xl border border-gray-200 dark:border-gray-600 bg-gray-50 dark:bg-gray-700 text-gray-900 dark:text-white focus:ring-2 focus:ring-blue-500 outline-none"
+              />
+            </div>
+            <div>
+              <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">Bác sĩ trực *</label>
+              <input
+                type="text"
+                value={formData.doctor}
+                onChange={(e) => setFormData({...formData, doctor: e.target.value})}
+                placeholder="VD: BS Nam"
+                className="w-full px-4 py-2 rounded-xl border border-gray-200 dark:border-gray-600 bg-gray-50 dark:bg-gray-700 text-gray-900 dark:text-white focus:ring-2 focus:ring-blue-500 outline-none"
+              />
+            </div>
+            <div>
+              <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">Điều dưỡng trực</label>
+              <input
+                type="text"
+                value={formData.nurses}
+                onChange={(e) => setFormData({...formData, nurses: e.target.value})}
+                placeholder="VD: Hoa + Linh"
+                className="w-full px-4 py-2 rounded-xl border border-gray-200 dark:border-gray-600 bg-gray-50 dark:bg-gray-700 text-gray-900 dark:text-white focus:ring-2 focus:ring-blue-500 outline-none"
+              />
+            </div>
+          </div>
+        </section>
+
+        {/* II. TÌNH HÌNH KHOA */}
+        <section>
+          <h3 className="text-lg font-bold text-blue-600 dark:text-blue-400 mb-4 flex items-center">
+            <span className="bg-blue-100 dark:bg-blue-900/50 text-blue-700 dark:text-blue-300 w-8 h-8 rounded-lg flex items-center justify-center mr-3">II</span>
+            TÌNH HÌNH KHOA
+          </h3>
+          <div className="grid grid-cols-2 md:grid-cols-6 gap-4">
+            {['old', 'in', 'out', 'transferDept', 'transferHosp', 'remaining'].map((field, idx) => {
+              const labels = ['Cũ', 'Vào', 'Ra', 'Chuyển khoa', 'Chuyển viện', 'Còn'];
+              return (
+                <div key={field}>
+                  <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">{labels[idx]}</label>
+                  <input
+                    type="number"
+                    value={formData.stats?.[field as keyof typeof formData.stats] || ''}
+                    onChange={(e) => setFormData({
+                      ...formData, 
+                      stats: { ...formData.stats!, [field]: e.target.value }
+                    })}
+                    className="w-full px-4 py-2 rounded-xl border border-gray-200 dark:border-gray-600 bg-gray-50 dark:bg-gray-700 text-gray-900 dark:text-white focus:ring-2 focus:ring-blue-500 outline-none"
+                  />
+                </div>
+              );
+            })}
+          </div>
+        </section>
+
+        {/* III. BỆNH CHUYỂN */}
+        <section>
+          <div className="flex justify-between items-center mb-4">
+            <h3 className="text-lg font-bold text-blue-600 dark:text-blue-400 flex items-center">
+              <span className="bg-blue-100 dark:bg-blue-900/50 text-blue-700 dark:text-blue-300 w-8 h-8 rounded-lg flex items-center justify-center mr-3">III</span>
+              BỆNH CHUYỂN
+            </h3>
+          </div>
+          
+          <div className="space-y-4">
+            {formData.transferPatients?.map((patient, index) => (
+              <div key={patient.id} className="p-4 bg-gray-50 dark:bg-gray-800/50 rounded-xl border border-gray-200 dark:border-gray-700 relative">
+                <button 
+                  onClick={() => removeTransferPatient(patient.id)}
+                  className="absolute top-2 right-2 p-1.5 text-red-500 hover:bg-red-100 dark:hover:bg-red-900/30 rounded-lg transition-colors"
+                >
+                  <Trash2 className="w-4 h-4" />
+                </button>
+                <div className="grid grid-cols-1 md:grid-cols-12 gap-3 pr-8">
+                  <div className="md:col-span-4">
+                    <input type="text" placeholder="Tên bệnh nhân" value={patient.name} onChange={(e) => updateTransferPatient(patient.id, 'name', e.target.value)} className="w-full px-3 py-2 rounded-lg border border-gray-200 dark:border-gray-600 bg-white dark:bg-gray-700 text-sm" />
+                  </div>
+                  <div className="md:col-span-2">
+                    <input type="text" placeholder="Tuổi" value={patient.age} onChange={(e) => updateTransferPatient(patient.id, 'age', e.target.value)} className="w-full px-3 py-2 rounded-lg border border-gray-200 dark:border-gray-600 bg-white dark:bg-gray-700 text-sm" />
+                  </div>
+                  <div className="md:col-span-2">
+                    <input type="text" placeholder="Phòng" value={patient.room} onChange={(e) => updateTransferPatient(patient.id, 'room', e.target.value)} className="w-full px-3 py-2 rounded-lg border border-gray-200 dark:border-gray-600 bg-white dark:bg-gray-700 text-sm" />
+                  </div>
+                  <div className="md:col-span-4">
+                    <input type="text" placeholder="Chẩn đoán" value={patient.diagnosis} onChange={(e) => updateTransferPatient(patient.id, 'diagnosis', e.target.value)} className="w-full px-3 py-2 rounded-lg border border-gray-200 dark:border-gray-600 bg-white dark:bg-gray-700 text-sm" />
+                  </div>
+                  <div className="md:col-span-12">
+                    <input type="text" placeholder="Chuyển đến" value={patient.transferTo} onChange={(e) => updateTransferPatient(patient.id, 'transferTo', e.target.value)} className="w-full px-3 py-2 rounded-lg border border-gray-200 dark:border-gray-600 bg-white dark:bg-gray-700 text-sm" />
+                  </div>
+                </div>
+              </div>
+            ))}
+            {formData.transferPatients?.length === 0 && (
+              <p className="text-sm text-gray-500 dark:text-gray-400 italic">Chưa có bệnh nhân chuyển</p>
+            )}
+            <button onClick={addTransferPatient} className="mt-2 flex items-center justify-center w-full text-sm font-medium text-blue-600 hover:text-blue-700 bg-blue-50 hover:bg-blue-100 dark:bg-blue-900/30 dark:text-blue-400 px-4 py-3 rounded-xl border border-dashed border-blue-200 dark:border-blue-800 transition-colors">
+              <PlusCircle className="w-5 h-5 mr-2" /> Thêm bệnh nhân chuyển
+            </button>
+          </div>
+        </section>
+
+        {/* IV. BỆNH DIỄN BIẾN */}
+        <section>
+          <div className="flex justify-between items-center mb-4">
+            <h3 className="text-lg font-bold text-blue-600 dark:text-blue-400 flex items-center">
+              <span className="bg-blue-100 dark:bg-blue-900/50 text-blue-700 dark:text-blue-300 w-8 h-8 rounded-lg flex items-center justify-center mr-3">IV</span>
+              BỆNH DIỄN BIẾN
+            </h3>
+          </div>
+          
+          <div className="space-y-4">
+            {formData.progressPatients?.map((patient) => (
+              <div key={patient.id} className="p-4 bg-gray-50 dark:bg-gray-800/50 rounded-xl border border-gray-200 dark:border-gray-700 relative">
+                <button 
+                  onClick={() => removeProgressPatient(patient.id)}
+                  className="absolute top-2 right-2 p-1.5 text-red-500 hover:bg-red-100 dark:hover:bg-red-900/30 rounded-lg transition-colors"
+                >
+                  <Trash2 className="w-4 h-4" />
+                </button>
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-3 pr-8 mb-3">
+                  <input type="text" placeholder="Tên bệnh nhân" value={patient.name} onChange={(e) => updateProgressPatient(patient.id, 'name', e.target.value)} className="w-full px-3 py-2 rounded-lg border border-gray-200 dark:border-gray-600 bg-white dark:bg-gray-700 text-sm" />
+                  <input type="text" placeholder="Phòng" value={patient.room} onChange={(e) => updateProgressPatient(patient.id, 'room', e.target.value)} className="w-full px-3 py-2 rounded-lg border border-gray-200 dark:border-gray-600 bg-white dark:bg-gray-700 text-sm" />
+                </div>
+                
+                {/* Events */}
+                <div className="pl-4 border-l-2 border-blue-200 dark:border-blue-800 space-y-2">
+                  {patient.events.map(event => (
+                    <div key={event.id} className="flex gap-2 items-start">
+                      <input type="text" placeholder="Giờ (VD: 14:00)" value={event.time} onChange={(e) => updateEvent(patient.id, event.id, 'time', e.target.value)} className="w-24 px-2 py-1.5 rounded-lg border border-gray-200 dark:border-gray-600 bg-white dark:bg-gray-700 text-sm" />
+                      <input type="text" placeholder="Diễn biến (VD: sốt 38 độ => xử trí)" value={event.description} onChange={(e) => updateEvent(patient.id, event.id, 'description', e.target.value)} className="flex-1 px-2 py-1.5 rounded-lg border border-gray-200 dark:border-gray-600 bg-white dark:bg-gray-700 text-sm" />
+                      <button onClick={() => removeEvent(patient.id, event.id)} className="p-1.5 text-red-400 hover:text-red-600">
+                        <X className="w-4 h-4" />
+                      </button>
+                    </div>
+                  ))}
+                  <button onClick={() => addEvent(patient.id)} className="text-sm text-blue-600 hover:text-blue-700 dark:text-blue-400 flex items-center mt-2">
+                    <Plus className="w-4 h-4 mr-1" /> Add Event
+                  </button>
+                </div>
+              </div>
+            ))}
+            {formData.progressPatients?.length === 0 && (
+              <p className="text-sm text-gray-500 dark:text-gray-400 italic">Chưa có bệnh diễn biến</p>
+            )}
+            <button onClick={addProgressPatient} className="mt-2 flex items-center justify-center w-full text-sm font-medium text-blue-600 hover:text-blue-700 bg-blue-50 hover:bg-blue-100 dark:bg-blue-900/30 dark:text-blue-400 px-4 py-3 rounded-xl border border-dashed border-blue-200 dark:border-blue-800 transition-colors">
+              <PlusCircle className="w-5 h-5 mr-2" /> Thêm bệnh diễn biến
+            </button>
+          </div>
+        </section>
+
+        {/* V. BỆNH MỚI */}
+        <section>
+          <div className="flex justify-between items-center mb-4">
+            <h3 className="text-lg font-bold text-blue-600 dark:text-blue-400 flex items-center">
+              <span className="bg-blue-100 dark:bg-blue-900/50 text-blue-700 dark:text-blue-300 w-8 h-8 rounded-lg flex items-center justify-center mr-3">V</span>
+              BỆNH MỚI
+            </h3>
+          </div>
+          
+          <div className="space-y-4">
+            {formData.newPatients?.map((patient) => (
+              <div key={patient.id} className="p-4 bg-gray-50 dark:bg-gray-800/50 rounded-xl border border-gray-200 dark:border-gray-700 relative">
+                <button 
+                  onClick={() => removeNewPatient(patient.id)}
+                  className="absolute top-2 right-2 p-1.5 text-red-500 hover:bg-red-100 dark:hover:bg-red-900/30 rounded-lg transition-colors"
+                >
+                  <Trash2 className="w-4 h-4" />
+                </button>
+                <div className="grid grid-cols-1 md:grid-cols-12 gap-3 pr-8">
+                  <div className="md:col-span-4">
+                    <input type="text" placeholder="Tên bệnh nhân" value={patient.name} onChange={(e) => updateNewPatient(patient.id, 'name', e.target.value)} className="w-full px-3 py-2 rounded-lg border border-gray-200 dark:border-gray-600 bg-white dark:bg-gray-700 text-sm" />
+                  </div>
+                  <div className="md:col-span-2">
+                    <input type="text" placeholder="Tuổi" value={patient.age} onChange={(e) => updateNewPatient(patient.id, 'age', e.target.value)} className="w-full px-3 py-2 rounded-lg border border-gray-200 dark:border-gray-600 bg-white dark:bg-gray-700 text-sm" />
+                  </div>
+                  <div className="md:col-span-2">
+                    <input type="text" placeholder="Phòng" value={patient.room} onChange={(e) => updateNewPatient(patient.id, 'room', e.target.value)} className="w-full px-3 py-2 rounded-lg border border-gray-200 dark:border-gray-600 bg-white dark:bg-gray-700 text-sm" />
+                  </div>
+                  <div className="md:col-span-4">
+                    <input type="text" placeholder="Chẩn đoán" value={patient.diagnosis} onChange={(e) => updateNewPatient(patient.id, 'diagnosis', e.target.value)} className="w-full px-3 py-2 rounded-lg border border-gray-200 dark:border-gray-600 bg-white dark:bg-gray-700 text-sm" />
+                  </div>
+                </div>
+              </div>
+            ))}
+            {formData.newPatients?.length === 0 && (
+              <p className="text-sm text-gray-500 dark:text-gray-400 italic">Chưa có bệnh mới</p>
+            )}
+            <button onClick={addNewPatient} className="mt-2 flex items-center justify-center w-full text-sm font-medium text-blue-600 hover:text-blue-700 bg-blue-50 hover:bg-blue-100 dark:bg-blue-900/30 dark:text-blue-400 px-4 py-3 rounded-xl border border-dashed border-blue-200 dark:border-blue-800 transition-colors">
+              <PlusCircle className="w-5 h-5 mr-2" /> Thêm bệnh mới
+            </button>
+          </div>
+        </section>
+
+        {/* VI. CÁC VẤN ĐỀ KHÁC */}
+        <section>
+          <h3 className="text-lg font-bold text-blue-600 dark:text-blue-400 mb-4 flex items-center">
+            <span className="bg-blue-100 dark:bg-blue-900/50 text-blue-700 dark:text-blue-300 w-8 h-8 rounded-lg flex items-center justify-center mr-3">VI</span>
+            CÁC VẤN ĐỀ KHÁC
+          </h3>
+          <textarea
+            value={formData.otherIssues}
+            onChange={(e) => setFormData({...formData, otherIssues: e.target.value})}
+            rows={3}
+            className="w-full px-4 py-3 rounded-xl border border-gray-200 dark:border-gray-600 bg-gray-50 dark:bg-gray-700 text-gray-900 dark:text-white focus:ring-2 focus:ring-blue-500 outline-none"
+          />
+        </section>
+
+        {/* VII. BÁC SĨ TRỰC KÝ TÊN */}
+        <section>
+          <h3 className="text-lg font-bold text-blue-600 dark:text-blue-400 mb-4 flex items-center">
+            <span className="bg-blue-100 dark:bg-blue-900/50 text-blue-700 dark:text-blue-300 w-8 h-8 rounded-lg flex items-center justify-center mr-3">VII</span>
+            BÁC SĨ TRỰC KÝ TÊN
+          </h3>
+          <input
+            type="text"
+            value={formData.signature}
+            onChange={(e) => setFormData({...formData, signature: e.target.value})}
+            placeholder="Tên bác sĩ ký báo cáo..."
+            className="w-full md:w-1/2 px-4 py-2 rounded-xl border border-gray-200 dark:border-gray-600 bg-gray-50 dark:bg-gray-700 text-gray-900 dark:text-white focus:ring-2 focus:ring-blue-500 outline-none"
+          />
+        </section>
+      </div>
+
+      <div className="p-4 md:p-6 border-t border-gray-200 dark:border-gray-700 bg-gray-50 dark:bg-gray-800/50 flex justify-end gap-3">
+        <button
+          onClick={() => { setShowForm(false); resetForm(); }}
+          className="px-6 py-2.5 rounded-xl font-medium text-gray-700 dark:text-gray-300 hover:bg-gray-200 dark:hover:bg-gray-700 transition-colors"
+        >
+          Hủy
+        </button>
+        <button
+          onClick={handleSave}
+          className="px-6 py-2.5 rounded-xl font-medium bg-blue-600 text-white hover:bg-blue-700 transition-colors flex items-center shadow-sm"
+        >
+          <Save className="w-5 h-5 mr-2" />
+          Lưu báo cáo
+        </button>
+      </div>
+    </div>
+  );
+
+  return (
+    <div className="min-h-screen bg-gray-50 dark:bg-gray-900 text-gray-900 dark:text-gray-100 pb-20 md:pb-0">
+      {/* Header */}
+      <div className="bg-white dark:bg-gray-800 border-b border-gray-200 dark:border-gray-700 sticky top-0 z-30">
+        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
+          <div className="flex items-center justify-between h-16">
+            <div className="flex items-center">
+              <button 
+                onClick={onBack}
+                className="mr-4 p-2 rounded-full hover:bg-gray-100 dark:hover:bg-gray-700 transition-colors"
+              >
+                <ArrowLeft className="w-5 h-5" />
+              </button>
+              <h1 className="text-xl font-bold text-gray-900 dark:text-white">Báo cáo trực</h1>
+            </div>
+            {!showForm && (
+              <button
+                onClick={() => setShowForm(true)}
+                className="flex items-center justify-center px-4 py-2 bg-blue-600 text-white rounded-xl hover:bg-blue-700 transition-colors shadow-sm"
+              >
+                <Plus className="w-5 h-5 md:mr-2" />
+                <span className="hidden md:inline">Thêm báo cáo</span>
+              </button>
+            )}
+          </div>
+        </div>
+      </div>
+
+      <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-6">
+        {showForm ? (
+          renderForm()
+        ) : (
+          <>
+            {/* Search */}
+            <div className="mb-6">
+              <label className="block text-xs font-bold text-gray-500 dark:text-gray-400 uppercase tracking-wider mb-2">
+                Tìm báo cáo theo ngày / người trực
+              </label>
+              <div className="relative max-w-md">
+                <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-5 h-5 text-gray-400" />
+                <input
+                  type="text"
+                  placeholder="Tìm kiếm..."
+                  value={searchTerm}
+                  onChange={(e) => setSearchTerm(e.target.value)}
+                  className="w-full pl-10 pr-4 py-3 rounded-2xl border border-gray-200 dark:border-gray-700 bg-white dark:bg-gray-800 text-gray-900 dark:text-white focus:ring-2 focus:ring-emerald-500 outline-none shadow-sm transition-all"
+                />
+              </div>
+            </div>
+
+            {/* List */}
+            {filteredRecords.length === 0 ? (
+              <div className="text-center py-16 bg-white dark:bg-gray-800 rounded-2xl border border-gray-200 dark:border-gray-700 shadow-sm">
+                <FileDown className="w-12 h-12 text-gray-300 dark:text-gray-600 mx-auto mb-3" />
+                <p className="text-gray-500 dark:text-gray-400">Không tìm thấy báo cáo trực nào</p>
+                {!searchTerm && <p className="text-sm text-gray-400 mt-1">Mặc định hiển thị 3 ngày gần nhất</p>}
+              </div>
+            ) : (
+              <div className="space-y-4">
+                <h2 className="text-sm font-bold text-gray-500 dark:text-gray-400 uppercase tracking-wider mb-3">
+                  Danh sách báo cáo {searchTerm ? '' : '(3 ngày gần nhất)'}
+                </h2>
+                {filteredRecords.map((record) => (
+                  <div 
+                    key={record.id} 
+                    className="bg-white dark:bg-gray-800 rounded-2xl border border-gray-100 dark:border-gray-700 shadow-sm overflow-hidden flex items-center p-4 relative"
+                  >
+                    {/* Green left border indicator */}
+                    <div className="absolute left-0 top-0 bottom-0 w-1.5 bg-emerald-500"></div>
+                    
+                    <div className="flex-1 pl-3">
+                      <h3 className="text-xl font-bold text-gray-900 dark:text-white mb-1">
+                        Ngày {format(parseISO(record.date), 'dd/MM/yyyy')}
+                      </h3>
+                      <div className="text-gray-600 dark:text-gray-400 text-sm space-y-0.5">
+                        <p>BS trực: {record.doctor}</p>
+                        <p>ĐD trực: {record.nurses || '-'}</p>
+                      </div>
+                    </div>
+                    
+                    <div className="flex items-center gap-2 ml-4">
+                      <button 
+                        onClick={() => handleDownloadPDF(record)}
+                        disabled={isGeneratingPDF}
+                        className="w-10 h-10 flex items-center justify-center bg-emerald-500 hover:bg-emerald-600 text-white rounded-xl transition-colors"
+                        title="Tải PDF"
+                      >
+                        <FileDown className="w-5 h-5" />
+                      </button>
+                      <button 
+                        onClick={() => {
+                          setFormData(record);
+                          setShowForm(true);
+                        }}
+                        className="w-10 h-10 flex items-center justify-center bg-gray-100 hover:bg-gray-200 dark:bg-gray-700 dark:hover:bg-gray-600 text-gray-600 dark:text-gray-300 rounded-xl transition-colors"
+                        title="Sửa"
+                      >
+                        <Edit2 className="w-5 h-5" />
+                      </button>
+                      <button 
+                        onClick={() => setDeleteConfirm(record.id)}
+                        className="w-10 h-10 flex items-center justify-center bg-red-50 hover:bg-red-100 dark:bg-red-900/30 dark:hover:bg-red-900/50 text-red-500 rounded-xl transition-colors"
+                        title="Xóa"
+                      >
+                        <Trash2 className="w-5 h-5" />
+                      </button>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            )}
+          </>
+        )}
+      </div>
+
+      {/* Delete Confirmation Modal */}
+      {deleteConfirm && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/50 backdrop-blur-sm">
+          <div className="bg-white dark:bg-gray-800 rounded-2xl shadow-xl w-full max-w-sm overflow-hidden animate-in fade-in zoom-in duration-200">
+            <div className="p-6 text-center">
+              <div className="w-16 h-16 bg-red-100 dark:bg-red-900/30 rounded-full flex items-center justify-center mx-auto mb-4">
+                <AlertCircle className="w-8 h-8 text-red-600 dark:text-red-400" />
+              </div>
+              <h3 className="text-xl font-bold text-gray-900 dark:text-white mb-2">Xác nhận xoá</h3>
+              <p className="text-gray-500 dark:text-gray-400 mb-6">
+                Bạn có chắc muốn xoá báo cáo này? Hành động này không thể hoàn tác.
+              </p>
+              <div className="flex gap-3">
+                <button
+                  onClick={() => setDeleteConfirm(null)}
+                  className="flex-1 px-4 py-2.5 rounded-xl font-medium text-gray-700 dark:text-gray-300 bg-gray-100 dark:bg-gray-700 hover:bg-gray-200 dark:hover:bg-gray-600 transition-colors"
+                >
+                  Hủy
+                </button>
+                <button
+                  onClick={() => handleDelete(deleteConfirm)}
+                  className="flex-1 px-4 py-2.5 rounded-xl font-medium text-white bg-red-600 hover:bg-red-700 transition-colors shadow-sm"
+                >
+                  Xoá
+                </button>
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Hidden PDF Template */}
+      <div style={{ display: 'none' }}>
+        <div ref={pdfRef} className="bg-white p-8 text-black" style={{ width: '210mm', minHeight: '297mm', fontFamily: '"Times New Roman", Times, serif' }}>
+          {reportToPrint && (
+            <>
+              <div className="mb-6">
+                <div className="font-bold text-base uppercase">BỆNH VIỆN HỮU NGHỊ ĐA KHOA NGHỆ AN-GIAI ĐOẠN 2</div>
+                <div className="font-bold text-base uppercase">KHOA NỘI TỔNG HỢP</div>
+              </div>
+
+              <h1 className="text-center font-bold text-2xl uppercase mb-6">
+                BÁO CÁO TRỰC NGÀY {format(parseISO(reportToPrint.date), 'dd/MM/yyyy')}
+              </h1>
+
+              <div className="space-y-4 text-[15px] leading-relaxed">
+                {/* I */}
+                <div>
+                  <div className="font-bold uppercase mb-1">I. THÀNH PHẦN TRỰC</div>
+                  <div className="pl-8 grid grid-cols-2">
+                    <div>Bác sĩ: <span className="ml-2">{reportToPrint.doctor}</span></div>
+                    <div>Điều dưỡng: <span className="ml-2">{reportToPrint.nurses}</span></div>
+                  </div>
+                </div>
+
+                {/* II */}
+                <div>
+                  <div className="font-bold uppercase mb-2">II. TÌNH HÌNH KHOA</div>
+                  <table className="w-full border-collapse border border-black text-center">
+                    <thead>
+                      <tr>
+                        <th className="border border-black py-1 font-normal">Cũ</th>
+                        <th className="border border-black py-1 font-normal">Vào</th>
+                        <th className="border border-black py-1 font-normal">Ra</th>
+                        <th className="border border-black py-1 font-normal">Chuyển khoa</th>
+                        <th className="border border-black py-1 font-normal">Chuyển viện</th>
+                        <th className="border border-black py-1 font-normal">Còn</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      <tr>
+                        <td className="border border-black py-1">{reportToPrint.stats.old}</td>
+                        <td className="border border-black py-1">{reportToPrint.stats.in}</td>
+                        <td className="border border-black py-1">{reportToPrint.stats.out}</td>
+                        <td className="border border-black py-1">{reportToPrint.stats.transferDept}</td>
+                        <td className="border border-black py-1">{reportToPrint.stats.transferHosp}</td>
+                        <td className="border border-black py-1">{reportToPrint.stats.remaining}</td>
+                      </tr>
+                    </tbody>
+                  </table>
+                </div>
+
+                {/* III */}
+                <div>
+                  <div className="font-bold uppercase mb-1">III. BỆNH CHUYỂN</div>
+                  <div className="pl-4">
+                    {reportToPrint.transferPatients.map((p, i) => (
+                      <div key={p.id} className="mb-2">
+                        <div className="flex">
+                          <div className="w-6">{i + 1}.</div>
+                          <div className="flex-1 uppercase">{p.name}</div>
+                          <div className="w-32">Tuổi: {p.age}</div>
+                          <div className="w-32">Phòng: {p.room}</div>
+                        </div>
+                        <div className="pl-6">Chẩn đoán: {p.diagnosis}</div>
+                        <div className="pl-6">Chuyển đến: {p.transferTo}</div>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+
+                {/* IV */}
+                <div>
+                  <div className="font-bold uppercase mb-1">IV. BỆNH DIỄN BIẾN</div>
+                  <div className="pl-4">
+                    {reportToPrint.progressPatients.map((p, i) => (
+                      <div key={p.id} className="mb-2">
+                        <div className="flex">
+                          <div className="w-6">{i + 1}.</div>
+                          <div className="flex-1 uppercase">{p.name}</div>
+                          <div className="w-32">Phòng: {p.room}</div>
+                        </div>
+                        <div className="pl-6">
+                          {p.events.map((e, j) => (
+                            <div key={e.id}>{e.time}: {e.description}</div>
+                          ))}
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+
+                {/* V */}
+                <div>
+                  <div className="font-bold uppercase mb-1">V. BỆNH MỚI</div>
+                  <div className="pl-4">
+                    {reportToPrint.newPatients.map((p, i) => (
+                      <div key={p.id} className="mb-2">
+                        <div className="flex">
+                          <div className="w-6">{i + 1}.</div>
+                          <div className="flex-1 uppercase">{p.name}</div>
+                          <div className="w-32">Tuổi: {p.age}</div>
+                          <div className="w-32">Phòng: {p.room}</div>
+                        </div>
+                        <div className="pl-6">Chẩn đoán: {p.diagnosis}</div>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+
+                {/* VI */}
+                <div>
+                  <div className="font-bold uppercase mb-1">VI. CÁC VẤN ĐỀ KHÁC:</div>
+                  <div className="pl-8 whitespace-pre-wrap">{reportToPrint.otherIssues}</div>
+                </div>
+
+                {/* VII */}
+                <div className="mt-12 flex justify-center pl-32">
+                  <div className="text-center">
+                    <div className="font-bold uppercase mb-24">BÁC SĨ TRỰC KÝ TÊN</div>
+                    <div className="font-bold">{reportToPrint.signature}</div>
+                  </div>
+                </div>
+              </div>
+            </>
+          )}
+        </div>
+      </div>
+    </div>
+  );
+}

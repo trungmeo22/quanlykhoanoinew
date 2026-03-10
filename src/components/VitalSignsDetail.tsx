@@ -1,0 +1,437 @@
+import React, { useState } from 'react';
+import { ArrowLeft, Plus, Edit2, Trash2, Calendar as CalendarIcon, Activity } from 'lucide-react';
+import { format, parseISO } from 'date-fns';
+import { VSPatient } from './VitalSignsManagement';
+
+interface VitalSignRecord {
+  id: string;
+  patientId: string;
+  date: string; // YYYY-MM-DD
+  time: string; // HH:mm
+  bloodPressure: string;
+  pulse: number | '';
+  spO2: number | '';
+  temperature: number | '';
+  note: string;
+}
+
+interface VitalSignsDetailProps {
+  patient: VSPatient;
+  onBack: () => void;
+}
+
+export default function VitalSignsDetail({ patient, onBack }: VitalSignsDetailProps) {
+  const [records, setRecords] = useState<VitalSignRecord[]>([
+    {
+      id: '1',
+      patientId: patient.id,
+      date: format(new Date(), 'yyyy-MM-dd'),
+      time: '08:00',
+      bloodPressure: '130/80',
+      pulse: 82,
+      spO2: 98,
+      temperature: 37.2,
+      note: 'ổn định'
+    },
+    {
+      id: '2',
+      patientId: patient.id,
+      date: format(new Date(), 'yyyy-MM-dd'),
+      time: '14:00',
+      bloodPressure: '140/85',
+      pulse: 90,
+      spO2: 97,
+      temperature: 37.5,
+      note: 'hơi sốt'
+    }
+  ]);
+
+  const [showAddForm, setShowAddForm] = useState(false);
+  const [editingRecord, setEditingRecord] = useState<VitalSignRecord | null>(null);
+  const [deleteConfirm, setDeleteConfirm] = useState<string | null>(null);
+
+  // Form States
+  const [date, setDate] = useState(format(new Date(), 'yyyy-MM-dd'));
+  const [time, setTime] = useState(format(new Date(), 'HH:mm'));
+  const [bloodPressure, setBloodPressure] = useState('');
+  const [pulse, setPulse] = useState<number | ''>('');
+  const [spO2, setSpO2] = useState<number | ''>('');
+  const [temperature, setTemperature] = useState<number | ''>('');
+  const [note, setNote] = useState('');
+
+  const handleSaveNew = (e: React.FormEvent) => {
+    e.preventDefault();
+    const newRecord: VitalSignRecord = {
+      id: Date.now().toString(),
+      patientId: patient.id,
+      date,
+      time,
+      bloodPressure,
+      pulse,
+      spO2,
+      temperature,
+      note
+    };
+
+    setRecords([...records, newRecord]);
+    resetForm();
+  };
+
+  const handleEditClick = (record: VitalSignRecord) => {
+    setEditingRecord(record);
+    setDate(record.date);
+    setTime(record.time);
+    setBloodPressure(record.bloodPressure);
+    setPulse(record.pulse);
+    setSpO2(record.spO2);
+    setTemperature(record.temperature);
+    setNote(record.note);
+  };
+
+  const handleSaveEdit = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!editingRecord) return;
+
+    setRecords(records.map(r => 
+      r.id === editingRecord.id 
+        ? { ...r, date, time, bloodPressure, pulse, spO2, temperature, note }
+        : r
+    ));
+    setEditingRecord(null);
+    resetForm();
+  };
+
+  const handleDelete = (id: string) => {
+    setRecords(records.filter(r => r.id !== id));
+    setDeleteConfirm(null);
+  };
+
+  const resetForm = () => {
+    setShowAddForm(false);
+    setEditingRecord(null);
+    setDate(format(new Date(), 'yyyy-MM-dd'));
+    setTime(format(new Date(), 'HH:mm'));
+    setBloodPressure('');
+    setPulse('');
+    setSpO2('');
+    setTemperature('');
+    setNote('');
+  };
+
+  // Group records by date
+  const groupedRecords = records.reduce((acc, record) => {
+    if (!acc[record.date]) {
+      acc[record.date] = [];
+    }
+    acc[record.date].push(record);
+    return acc;
+  }, {} as Record<string, VitalSignRecord[]>);
+
+  // Sort dates descending, and times ascending within each date
+  const sortedDates = Object.keys(groupedRecords).sort((a, b) => b.localeCompare(a));
+  sortedDates.forEach(d => {
+    groupedRecords[d].sort((a, b) => a.time.localeCompare(b.time));
+  });
+
+  return (
+    <div className="space-y-6 animate-in fade-in duration-500">
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+        <div className="flex items-center space-x-4">
+          <button 
+            onClick={onBack}
+            className="p-2 hover:bg-gray-100 dark:hover:bg-gray-800 rounded-full transition-colors flex-shrink-0"
+          >
+            <ArrowLeft className="w-6 h-6 text-gray-600 dark:text-gray-300" />
+          </button>
+          <div>
+            <h1 className="text-2xl font-bold text-gray-900 dark:text-white">{patient.name}</h1>
+            <div className="flex items-center gap-2 text-sm text-gray-500 dark:text-gray-400 mt-1">
+              <span>{patient.room}</span>
+              <span>•</span>
+              <span>{patient.doctor}</span>
+            </div>
+          </div>
+        </div>
+        <button
+          onClick={() => {
+            resetForm();
+            setShowAddForm(true);
+          }}
+          className="flex items-center justify-center px-4 py-2 bg-blue-600 text-white rounded-xl hover:bg-blue-700 transition-colors shadow-sm"
+        >
+          <Plus className="w-5 h-5 mr-2" />
+          Add New Vital Signs
+        </button>
+      </div>
+
+      {/* Add/Edit Form Modal */}
+      {(showAddForm || editingRecord) && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/50 backdrop-blur-sm animate-in fade-in duration-200">
+          <div className="bg-white dark:bg-gray-800 rounded-2xl p-6 w-full max-w-lg shadow-xl max-h-[90vh] overflow-y-auto">
+            <h3 className="text-lg font-bold text-gray-900 dark:text-white mb-4">
+              {editingRecord ? 'Sửa dữ liệu DHST' : 'Thêm dữ liệu DHST mới'}
+            </h3>
+            <form onSubmit={editingRecord ? handleSaveEdit : handleSaveNew} className="space-y-4">
+              <div className="grid grid-cols-2 gap-4">
+                <div>
+                  <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">Ngày đo</label>
+                  <input
+                    type="date"
+                    required
+                    value={date}
+                    onChange={(e) => setDate(e.target.value)}
+                    className="w-full px-4 py-2 rounded-xl border border-gray-200 dark:border-gray-600 bg-white dark:bg-gray-700 text-gray-900 dark:text-white focus:ring-2 focus:ring-blue-500 outline-none transition-all"
+                  />
+                </div>
+                <div>
+                  <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">Thời điểm đo</label>
+                  <input
+                    type="time"
+                    required
+                    value={time}
+                    onChange={(e) => setTime(e.target.value)}
+                    className="w-full px-4 py-2 rounded-xl border border-gray-200 dark:border-gray-600 bg-white dark:bg-gray-700 text-gray-900 dark:text-white focus:ring-2 focus:ring-blue-500 outline-none transition-all"
+                  />
+                </div>
+              </div>
+              
+              <div className="grid grid-cols-2 gap-4">
+                <div>
+                  <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">Huyết áp</label>
+                  <input
+                    type="text"
+                    value={bloodPressure}
+                    onChange={(e) => setBloodPressure(e.target.value)}
+                    className="w-full px-4 py-2 rounded-xl border border-gray-200 dark:border-gray-600 bg-white dark:bg-gray-700 text-gray-900 dark:text-white focus:ring-2 focus:ring-blue-500 outline-none transition-all"
+                    placeholder="VD: 120/80"
+                  />
+                </div>
+                <div>
+                  <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">Mạch (lần/phút)</label>
+                  <input
+                    type="number"
+                    value={pulse}
+                    onChange={(e) => setPulse(e.target.value ? Number(e.target.value) : '')}
+                    className="w-full px-4 py-2 rounded-xl border border-gray-200 dark:border-gray-600 bg-white dark:bg-gray-700 text-gray-900 dark:text-white focus:ring-2 focus:ring-blue-500 outline-none transition-all"
+                    placeholder="VD: 80"
+                  />
+                </div>
+              </div>
+
+              <div className="grid grid-cols-2 gap-4">
+                <div>
+                  <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">SpO2 (%)</label>
+                  <input
+                    type="number"
+                    value={spO2}
+                    onChange={(e) => setSpO2(e.target.value ? Number(e.target.value) : '')}
+                    className="w-full px-4 py-2 rounded-xl border border-gray-200 dark:border-gray-600 bg-white dark:bg-gray-700 text-gray-900 dark:text-white focus:ring-2 focus:ring-blue-500 outline-none transition-all"
+                    placeholder="VD: 98"
+                  />
+                </div>
+                <div>
+                  <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">Nhiệt độ (°C)</label>
+                  <input
+                    type="number"
+                    step="0.1"
+                    value={temperature}
+                    onChange={(e) => setTemperature(e.target.value ? Number(e.target.value) : '')}
+                    className="w-full px-4 py-2 rounded-xl border border-gray-200 dark:border-gray-600 bg-white dark:bg-gray-700 text-gray-900 dark:text-white focus:ring-2 focus:ring-blue-500 outline-none transition-all"
+                    placeholder="VD: 37.2"
+                  />
+                </div>
+              </div>
+
+              <div>
+                <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">Chú thích</label>
+                <textarea
+                  value={note}
+                  onChange={(e) => setNote(e.target.value)}
+                  rows={2}
+                  className="w-full px-4 py-2 rounded-xl border border-gray-200 dark:border-gray-600 bg-white dark:bg-gray-700 text-gray-900 dark:text-white focus:ring-2 focus:ring-blue-500 outline-none transition-all resize-none"
+                  placeholder="Ghi chú thêm..."
+                />
+              </div>
+
+              <div className="flex justify-end gap-3 pt-4 mt-6 border-t border-gray-100 dark:border-gray-700">
+                <button
+                  type="button"
+                  onClick={resetForm}
+                  className="px-4 py-2 rounded-xl border border-gray-200 dark:border-gray-700 text-gray-700 dark:text-gray-300 hover:bg-gray-50 dark:hover:bg-gray-700 transition-colors font-medium"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="submit"
+                  className="px-4 py-2 rounded-xl bg-blue-600 text-white hover:bg-blue-700 transition-colors font-medium shadow-sm"
+                >
+                  Save
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {/* Delete Confirmation Modal */}
+      {deleteConfirm && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/50 backdrop-blur-sm animate-in fade-in duration-200">
+          <div className="bg-white dark:bg-gray-800 rounded-2xl p-6 w-full max-w-sm shadow-xl">
+            <h3 className="text-lg font-bold text-gray-900 dark:text-white mb-2">Xác nhận xoá</h3>
+            <p className="text-gray-600 dark:text-gray-400 mb-6">
+              Bạn có chắc muốn xoá dữ liệu DHST này?
+            </p>
+            <div className="flex justify-end gap-3">
+              <button
+                onClick={() => setDeleteConfirm(null)}
+                className="px-4 py-2 rounded-xl border border-gray-200 dark:border-gray-700 text-gray-700 dark:text-gray-300 hover:bg-gray-50 dark:hover:bg-gray-700 transition-colors font-medium"
+              >
+                Huỷ
+              </button>
+              <button
+                onClick={() => handleDelete(deleteConfirm)}
+                className="px-4 py-2 rounded-xl bg-red-600 text-white hover:bg-red-700 transition-colors font-medium shadow-sm"
+              >
+                Xoá
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Data View */}
+      <div className="space-y-8">
+        {sortedDates.length === 0 ? (
+          <div className="text-center py-12 bg-white dark:bg-gray-800 rounded-2xl border border-gray-100 dark:border-gray-700">
+            <Activity className="w-12 h-12 text-gray-300 dark:text-gray-600 mx-auto mb-3" />
+            <p className="text-gray-500 dark:text-gray-400">Chưa có dữ liệu DHST</p>
+          </div>
+        ) : (
+          sortedDates.map(d => (
+            <div key={d} className="bg-white dark:bg-gray-800 rounded-2xl shadow-sm border border-gray-100 dark:border-gray-700 overflow-hidden">
+              <div className="bg-gray-50 dark:bg-gray-900/50 px-6 py-4 border-b border-gray-100 dark:border-gray-700">
+                <h2 className="text-lg font-bold text-gray-900 dark:text-white flex items-center">
+                  <CalendarIcon className="w-5 h-5 mr-2 text-blue-500" />
+                  Ngày {format(parseISO(d), 'dd/MM/yyyy')}
+                </h2>
+              </div>
+              
+              {/* Mobile View (Cards) */}
+              <div className="block md:hidden p-4 space-y-4">
+                <div className="relative border-l-2 border-gray-100 dark:border-gray-700 ml-3 space-y-6">
+                  {groupedRecords[d].map((record) => (
+                    <div key={record.id} className="relative pl-6 pb-2">
+                      <div className="absolute -left-[9px] top-1.5 w-4 h-4 rounded-full bg-white dark:bg-gray-800 border-2 border-blue-500"></div>
+                      <div className="bg-gray-50 dark:bg-gray-900/50 p-4 rounded-xl border border-gray-100 dark:border-gray-700">
+                        <div className="flex justify-between items-start mb-3">
+                          <span className="font-bold text-blue-600 dark:text-blue-400 text-lg">{record.time}</span>
+                          <div className="flex items-center gap-1">
+                            <button 
+                              onClick={() => handleEditClick(record)}
+                              className="p-1.5 text-blue-600 hover:bg-blue-50 dark:text-blue-400 dark:hover:bg-blue-900/30 rounded-lg transition-colors"
+                            >
+                              <Edit2 className="w-4 h-4" />
+                            </button>
+                            <button 
+                              onClick={() => setDeleteConfirm(record.id)}
+                              className="p-1.5 text-red-600 hover:bg-red-50 dark:text-red-400 dark:hover:bg-red-900/30 rounded-lg transition-colors"
+                            >
+                              <Trash2 className="w-4 h-4" />
+                            </button>
+                          </div>
+                        </div>
+                        <div className="grid grid-cols-2 gap-y-2 gap-x-4 text-sm">
+                          <div>
+                            <span className="text-gray-500 dark:text-gray-400">HA:</span>{' '}
+                            <span className="font-medium text-gray-900 dark:text-white">{record.bloodPressure || '-'}</span>
+                          </div>
+                          <div>
+                            <span className="text-gray-500 dark:text-gray-400">Mạch:</span>{' '}
+                            <span className="font-medium text-gray-900 dark:text-white">{record.pulse || '-'}</span>
+                          </div>
+                          <div>
+                            <span className="text-gray-500 dark:text-gray-400">SpO2:</span>{' '}
+                            <span className="font-medium text-gray-900 dark:text-white">{record.spO2 || '-'}</span>
+                          </div>
+                          <div>
+                            <span className="text-gray-500 dark:text-gray-400">Nhiệt độ:</span>{' '}
+                            <span className="font-medium text-gray-900 dark:text-white">{record.temperature || '-'}</span>
+                          </div>
+                          {record.note && (
+                            <div className="col-span-2 mt-1 pt-2 border-t border-gray-200 dark:border-gray-700">
+                              <span className="text-gray-500 dark:text-gray-400">Chú thích:</span>{' '}
+                              <span className="text-gray-900 dark:text-white">{record.note}</span>
+                            </div>
+                          )}
+                        </div>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              </div>
+
+              {/* Tablet/PC View (Table) */}
+              <div className="hidden md:block overflow-x-auto">
+                <table className="w-full text-left border-collapse min-w-[800px]">
+                  <thead className="bg-gray-50/50 dark:bg-gray-800/50 border-b border-gray-100 dark:border-gray-700">
+                    <tr>
+                      <th className="px-6 py-3 text-sm font-semibold text-gray-600 dark:text-gray-300 w-24">Giờ</th>
+                      <th className="px-6 py-3 text-sm font-semibold text-gray-600 dark:text-gray-300">Huyết áp</th>
+                      <th className="px-6 py-3 text-sm font-semibold text-gray-600 dark:text-gray-300">Mạch</th>
+                      <th className="px-6 py-3 text-sm font-semibold text-gray-600 dark:text-gray-300">SpO2</th>
+                      <th className="px-6 py-3 text-sm font-semibold text-gray-600 dark:text-gray-300">Nhiệt độ</th>
+                      <th className="px-6 py-3 text-sm font-semibold text-gray-600 dark:text-gray-300">Chú thích</th>
+                      <th className="px-6 py-3 text-sm font-semibold text-gray-600 dark:text-gray-300 text-right w-24">Thao tác</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-gray-100 dark:divide-gray-700">
+                    {groupedRecords[d].map((record) => (
+                      <tr key={record.id} className="hover:bg-gray-50 dark:hover:bg-gray-700/50 transition-colors">
+                        <td className="px-6 py-3">
+                          <span className="font-bold text-blue-600 dark:text-blue-400">{record.time}</span>
+                        </td>
+                        <td className="px-6 py-3">
+                          <span className="font-medium text-gray-900 dark:text-white">{record.bloodPressure || '-'}</span>
+                        </td>
+                        <td className="px-6 py-3">
+                          <span className="font-medium text-gray-900 dark:text-white">{record.pulse || '-'}</span>
+                        </td>
+                        <td className="px-6 py-3">
+                          <span className="font-medium text-gray-900 dark:text-white">{record.spO2 || '-'}</span>
+                        </td>
+                        <td className="px-6 py-3">
+                          <span className="font-medium text-gray-900 dark:text-white">{record.temperature || '-'}</span>
+                        </td>
+                        <td className="px-6 py-3">
+                          <span className="text-gray-700 dark:text-gray-300">{record.note || '-'}</span>
+                        </td>
+                        <td className="px-6 py-3 text-right">
+                          <div className="flex items-center justify-end gap-1">
+                            <button 
+                              onClick={() => handleEditClick(record)}
+                              className="p-1.5 text-blue-600 hover:bg-blue-50 dark:text-blue-400 dark:hover:bg-blue-900/30 rounded-lg transition-colors"
+                              title="Sửa"
+                            >
+                              <Edit2 className="w-4 h-4" />
+                            </button>
+                            <button 
+                              onClick={() => setDeleteConfirm(record.id)}
+                              className="p-1.5 text-red-600 hover:bg-red-50 dark:text-red-400 dark:hover:bg-red-900/30 rounded-lg transition-colors"
+                              title="Xoá"
+                            >
+                              <Trash2 className="w-4 h-4" />
+                            </button>
+                          </div>
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            </div>
+          ))
+        )}
+      </div>
+    </div>
+  );
+}
