@@ -13,10 +13,17 @@ interface ThemeContextType {
 const ThemeContext = createContext<ThemeContextType | undefined>(undefined);
 
 export const ThemeProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
-  const [themeColor, setThemeColor] = useState<ThemeColor>('blue');
-  const [themeMode, setThemeMode] = useState<ThemeMode>('light');
+  const [themeColor, setThemeColor] = useState<ThemeColor>(() => (localStorage.getItem('themeColor') as ThemeColor) || 'blue');
+  const [themeMode, setThemeMode] = useState<ThemeMode>(() => {
+    const saved = localStorage.getItem('themeMode') as ThemeMode;
+    if (saved) return saved;
+    return window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light';
+  });
 
   useEffect(() => {
+    localStorage.setItem('themeColor', themeColor);
+    localStorage.setItem('themeMode', themeMode);
+    
     const root = window.document.documentElement;
     
     // Remove old color classes

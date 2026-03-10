@@ -21,11 +21,14 @@ import DelayedTestResultManagement from './components/DelayedTestResultManagemen
 import DutyReportManagement from './components/DutyReportManagement';
 
 function AppContent() {
-  const [isAuthenticated, setIsAuthenticated] = useState(false);
+  const [isAuthenticated, setIsAuthenticated] = useState(() => localStorage.getItem('isAuthenticated') === 'true');
   const [currentView, setCurrentView] = useState('dashboard');
 
   if (!isAuthenticated) {
-    return <Login onLogin={() => setIsAuthenticated(true)} />;
+    return <Login onLogin={() => {
+      setIsAuthenticated(true);
+      localStorage.setItem('isAuthenticated', 'true');
+    }} />;
   }
 
   const renderView = () => {
@@ -63,7 +66,10 @@ function AppContent() {
 
   return (
     <Layout 
-      onLogout={() => setIsAuthenticated(false)} 
+      onLogout={() => {
+        setIsAuthenticated(false);
+        localStorage.removeItem('isAuthenticated');
+      }} 
       currentView={currentView}
       setCurrentView={setCurrentView}
     >

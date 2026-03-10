@@ -1,4 +1,4 @@
-import React, { createContext, useContext, useState } from 'react';
+import React, { createContext, useContext, useState, useEffect } from 'react';
 import { HolterRecord } from '../types';
 
 interface HolterContextType {
@@ -73,8 +73,22 @@ const INITIAL_ECG_DATA: HolterRecord[] = [
 const HolterContext = createContext<HolterContextType | undefined>(undefined);
 
 export function HolterProvider({ children }: { children: React.ReactNode }) {
-  const [haRecords, setHaRecords] = useState<HolterRecord[]>(INITIAL_HA_DATA);
-  const [ecgRecords, setEcgRecords] = useState<HolterRecord[]>(INITIAL_ECG_DATA);
+  const [haRecords, setHaRecords] = useState<HolterRecord[]>(() => {
+    const saved = localStorage.getItem('haRecords');
+    return saved ? JSON.parse(saved) : INITIAL_HA_DATA;
+  });
+  const [ecgRecords, setEcgRecords] = useState<HolterRecord[]>(() => {
+    const saved = localStorage.getItem('ecgRecords');
+    return saved ? JSON.parse(saved) : INITIAL_ECG_DATA;
+  });
+
+  useEffect(() => {
+    localStorage.setItem('haRecords', JSON.stringify(haRecords));
+  }, [haRecords]);
+
+  useEffect(() => {
+    localStorage.setItem('ecgRecords', JSON.stringify(ecgRecords));
+  }, [ecgRecords]);
 
   return (
     <HolterContext.Provider value={{ haRecords, setHaRecords, ecgRecords, setEcgRecords }}>
