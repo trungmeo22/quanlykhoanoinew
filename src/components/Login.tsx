@@ -14,7 +14,7 @@ export default function Login({ onLogin }: LoginProps) {
 
   const handleLogin = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (password !== 'khoanoitonghop') {
+    if (password !== '123') {
       setError('Mật khẩu không chính xác');
       return;
     }
@@ -44,7 +44,7 @@ export default function Login({ onLogin }: LoginProps) {
             <Stethoscope className="h-8 w-8 text-blue-600 dark:text-blue-400" />
           </div>
           <h1 className="text-2xl font-bold text-gray-900 dark:text-white">Hệ Thống Quản Lý</h1>
-          <p className="text-gray-500 dark:text-gray-400 mt-2">Khoa Nội Bệnh Viện</p>
+          <p className="text-gray-500 dark:text-gray-400 mt-2">Khoa Nội Tổng Hợp</p>
         </div>
 
         <form onSubmit={handleLogin} className="space-y-4 pt-4">
