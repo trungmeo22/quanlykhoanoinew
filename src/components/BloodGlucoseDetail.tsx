@@ -450,18 +450,25 @@ export default function BloodGlucoseDetail({ patient, onBack }: BloodGlucoseDeta
                   <table className="w-full text-[11px] sm:text-xs text-left">
                     <thead className="bg-gray-50 dark:bg-gray-900/50 text-gray-600 dark:text-gray-300 border-b border-gray-200 dark:border-gray-700">
                       <tr>
-                        <th className="px-1.5 py-2 font-semibold w-10">Giờ</th>
+                        <th className="px-1.5 py-2 font-semibold w-16">Giờ</th>
                         <th className="px-1 py-2 font-semibold text-center">KQ</th>
                         <th className="px-1 py-2 font-semibold text-center">Insulin</th>
                         <th className="px-1 py-2 font-semibold text-center">Liều</th>
-                        <th className="px-1.5 py-2 font-semibold text-right w-12"></th>
+                        <th className="px-1.5 py-2 font-semibold text-right w-[72px]"></th>
                       </tr>
                     </thead>
                     <tbody className="divide-y divide-gray-100 dark:divide-gray-700">
                       {groupedRecords[date].map((record) => (
                         <React.Fragment key={record.id}>
                           <tr className="hover:bg-gray-50 dark:hover:bg-gray-700/50 transition-colors">
-                            <td className="px-1.5 py-2 font-bold text-blue-600 dark:text-blue-400">{record.time}</td>
+                            <td className="px-1.5 py-2">
+                              <div className="font-bold text-blue-600 dark:text-blue-400">{record.time}</div>
+                              {record.note && (
+                                <div className="text-[10px] text-gray-500 dark:text-gray-400 font-normal mt-0.5 leading-tight break-words max-w-[70px]">
+                                  {record.note}
+                                </div>
+                              )}
+                            </td>
                             <td className="px-1 py-2 text-center font-medium text-gray-900 dark:text-white">
                               {record.testResult ? record.testResult : <span className="text-gray-400">-</span>}
                             </td>
@@ -472,29 +479,22 @@ export default function BloodGlucoseDetail({ patient, onBack }: BloodGlucoseDeta
                               {record.dose ? record.dose : <span className="text-gray-400">-</span>}
                             </td>
                             <td className="px-1.5 py-2 text-right">
-                              <div className="flex items-center justify-end gap-0.5">
+                              <div className="flex items-center justify-end gap-1.5">
                                 <button 
                                   onClick={() => handleEditClick(record)}
-                                  className="p-1 text-blue-600 hover:bg-blue-50 dark:text-blue-400 dark:hover:bg-blue-900/30 rounded transition-colors"
+                                  className="p-2 text-blue-600 hover:bg-blue-50 dark:text-blue-400 dark:hover:bg-blue-900/30 rounded-lg transition-colors"
                                 >
-                                  <Edit2 className="w-3.5 h-3.5" />
+                                  <Edit2 className="w-4 h-4" />
                                 </button>
                                 <button 
                                   onClick={() => setDeleteConfirm(record.id)}
-                                  className="p-1 text-red-600 hover:bg-red-50 dark:text-red-400 dark:hover:bg-red-900/30 rounded transition-colors"
+                                  className="p-2 text-red-600 hover:bg-red-50 dark:text-red-400 dark:hover:bg-red-900/30 rounded-lg transition-colors"
                                 >
-                                  <Trash2 className="w-3.5 h-3.5" />
+                                  <Trash2 className="w-4 h-4" />
                                 </button>
                               </div>
                             </td>
                           </tr>
-                          {record.note && (
-                            <tr className="bg-gray-50/30 dark:bg-gray-800/20">
-                              <td colSpan={5} className="px-1.5 py-1.5 text-[11px] text-gray-500 dark:text-gray-400 border-t-0">
-                                <span className="font-medium">Chú thích:</span> {record.note}
-                              </td>
-                            </tr>
-                          )}
                         </React.Fragment>
                       ))}
                     </tbody>
