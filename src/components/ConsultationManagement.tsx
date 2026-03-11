@@ -1,7 +1,9 @@
-import React, { useState, useMemo } from 'react';
+import React, { useState, useMemo, useEffect } from 'react';
 import { Plus, Search, Edit2, Trash2, Calendar, User, Building2, UserCircle, FileText, X, ChevronLeft, AlertCircle } from 'lucide-react';
 import { format, subDays, isWithinInterval, parseISO, startOfDay, endOfDay } from 'date-fns';
 import { useSettings } from '../context/SettingsContext';
+import { db } from '../firebase';
+import { collection, onSnapshot, addDoc, deleteDoc, doc, setDoc, query, orderBy } from 'firebase/firestore';
 
 interface Consultation {
   id: string;
@@ -13,56 +15,14 @@ interface Consultation {
   plan: string;
   date: string;
   customData?: Record<string, any>;
+  createdAt?: string;
 }
-
-const MOCK_DATA: Consultation[] = [
-  {
-    id: '1',
-    patientName: 'Nguyễn Văn A',
-    age: 45,
-    department: 'Khoa Ngoại',
-    doctor: 'BS. Hùng',
-    diagnosis: 'Viêm ruột thừa cấp',
-    plan: 'Mổ ruột thừa',
-    date: new Date().toISOString().split('T')[0],
-  },
-  {
-    id: '2',
-    patientName: 'Trần Văn B',
-    age: 62,
-    department: 'Khoa ICU',
-    doctor: 'BS. Lan',
-    diagnosis: 'Tăng huyết áp vô căn',
-    plan: 'Theo dõi huyết áp',
-    date: new Date().toISOString().split('T')[0],
-  },
-  {
-    id: '3',
-    patientName: 'Lê Văn C',
-    age: 28,
-    department: 'Khoa Cấp cứu',
-    doctor: 'BS. Minh',
-    diagnosis: 'Sốt xuất huyết Dengue',
-    plan: 'Truyền dịch',
-    date: subDays(new Date(), 1).toISOString().split('T')[0],
-  },
-  {
-    id: '4',
-    patientName: 'Phạm Thị D',
-    age: 55,
-    department: 'Khoa Nội',
-    doctor: 'BS. Hùng',
-    diagnosis: 'Viêm phổi cộng đồng',
-    plan: 'Khám tổng quát',
-    date: subDays(new Date(), 10).toISOString().split('T')[0], // Older than 5 days
-  }
-];
 
 export default function ConsultationManagement({ onBack }: { onBack: () => void }) {
   const { departments, functionFields } = useSettings();
   const customFields = functionFields['hoichan'] || [];
 
-  const [consultations, setConsultations] = useState<Consultation[]>(MOCK_DATA);
+  const [consultations, setConsultations] = useState<Consultation[]>([]);
   const [isFormOpen, setIsFormOpen] = useState(false);
   const [editingId, setEditingId] = useState<string | null>(null);
   const [deleteConfirmId, setDeleteConfirmId] = useState<string | null>(null);
@@ -75,6 +35,17 @@ export default function ConsultationManagement({ onBack }: { onBack: () => void 
     date: new Date().toISOString().split('T')[0],
     customData: {}
   });
+
+  useEffect(() => {
+    const q = query(collection(db, 'consultations'), orderBy('date', 'desc'));
+    const unsubscribe = onSnapshot(q, (snapshot) => {
+      setConsultations(snapshot.docs.map(doc => ({ ...doc.data(), id: doc.id } as Consultation)));
+    }, (error) => {
+      console.error("Error fetching consultations:", error);
+    });
+
+    return () => unsubscribe();
+  }, []);
 
   const handleAddClick = () => {
     setEditingId(null);
@@ -104,25 +75,34 @@ export default function ConsultationManagement({ onBack }: { onBack: () => void 
     setDeleteConfirmId(id);
   };
 
-  const confirmDelete = () => {
+  const confirmDelete = async () => {
     if (deleteConfirmId) {
-      setConsultations(consultations.filter(c => c.id !== deleteConfirmId));
-      setDeleteConfirmId(null);
+      try {
+        await deleteDoc(doc(db, 'consultations', deleteConfirmId));
+        setDeleteConfirmId(null);
+      } catch (error) {
+        console.error("Error deleting consultation:", error);
+      }
     }
   };
 
-  const handleSave = (e: React.FormEvent) => {
+  const handleSave = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (editingId) {
-      setConsultations(consultations.map(c => c.id === editingId ? { ...c, ...formData } as Consultation : c));
-    } else {
-      const newConsultation = {
-        ...formData,
-        id: Date.now().toString(),
-      } as Consultation;
-      setConsultations([newConsultation, ...consultations]);
+    try {
+      if (editingId) {
+        const updatedConsultation = { ...formData } as Consultation;
+        await setDoc(doc(db, 'consultations', editingId), updatedConsultation);
+      } else {
+        const newConsultation = {
+          ...formData,
+          createdAt: new Date().toISOString()
+        } as Consultation;
+        await addDoc(collection(db, 'consultations'), newConsultation);
+      }
+      setIsFormOpen(false);
+    } catch (error) {
+      console.error("Error saving consultation:", error);
     }
-    setIsFormOpen(false);
   };
 
   const handleCustomDataChange = (fieldId: string, value: any) => {

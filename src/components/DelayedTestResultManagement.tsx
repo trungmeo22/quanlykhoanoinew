@@ -1,6 +1,8 @@
 import React, { useState, useEffect } from 'react';
 import { ArrowLeft, Plus, Search, Edit2, Trash2, Activity, Save, X, AlertCircle, Phone, User, Calendar, FileText } from 'lucide-react';
 import { format, parseISO } from 'date-fns';
+import { db } from '../firebase';
+import { collection, onSnapshot, addDoc, deleteDoc, doc, setDoc, query, orderBy } from 'firebase/firestore';
 
 export type TestStatus = 'Chưa trả' | 'Đã trả';
 
@@ -40,18 +42,17 @@ export default function DelayedTestResultManagement({ onBack }: DelayedTestResul
   const [editingRecord, setEditingRecord] = useState<DelayedTestRecord | null>(null);
 
   useEffect(() => {
-    const savedRecords = localStorage.getItem('delayed_test_records');
-    if (savedRecords) {
-      setRecords(JSON.parse(savedRecords));
-    }
+    const q = query(collection(db, 'delayed_test_records'), orderBy('createdAt', 'desc'));
+    const unsubscribe = onSnapshot(q, (snapshot) => {
+      setRecords(snapshot.docs.map(doc => ({ ...doc.data(), id: doc.id } as DelayedTestRecord)));
+    }, (error) => {
+      console.error("Error fetching delayed_test_records:", error);
+    });
+
+    return () => unsubscribe();
   }, []);
 
-  const saveRecords = (newRecords: DelayedTestRecord[]) => {
-    setRecords(newRecords);
-    localStorage.setItem('delayed_test_records', JSON.stringify(newRecords));
-  };
-
-  const handleSave = () => {
+  const handleSave = async () => {
     if (!formData.patientName?.trim()) {
       alert('Vui lòng nhập tên bệnh nhân');
       return;
@@ -68,29 +69,37 @@ export default function DelayedTestResultManagement({ onBack }: DelayedTestResul
       createdAt: new Date().toISOString()
     };
 
-    saveRecords([newRecord, ...records]);
-    setShowAddModal(false);
-    resetForm();
+    try {
+      await addDoc(collection(db, 'delayed_test_records'), newRecord);
+      setShowAddModal(false);
+      resetForm();
+    } catch (error) {
+      console.error("Error adding record:", error);
+    }
   };
 
-  const handleEditSave = () => {
+  const handleEditSave = async () => {
     if (!editingRecord || !editingRecord.patientName.trim()) {
       alert('Vui lòng nhập tên bệnh nhân');
       return;
     }
 
-    const updatedRecords = records.map(r => 
-      r.id === editingRecord.id ? editingRecord : r
-    );
-    saveRecords(updatedRecords);
-    setShowEditModal(false);
-    setEditingRecord(null);
+    try {
+      await setDoc(doc(db, 'delayed_test_records', editingRecord.id), editingRecord);
+      setShowEditModal(false);
+      setEditingRecord(null);
+    } catch (error) {
+      console.error("Error updating record:", error);
+    }
   };
 
-  const handleDelete = (id: string) => {
-    const updatedRecords = records.filter(r => r.id !== id);
-    saveRecords(updatedRecords);
-    setDeleteConfirm(null);
+  const handleDelete = async (id: string) => {
+    try {
+      await deleteDoc(doc(db, 'delayed_test_records', id));
+      setDeleteConfirm(null);
+    } catch (error) {
+      console.error("Error deleting record:", error);
+    }
   };
 
   const resetForm = () => {

@@ -2,6 +2,8 @@ import React, { useState, useEffect, useRef } from 'react';
 import { ArrowLeft, Plus, Search, Edit2, Trash2, Save, X, AlertCircle, FileDown, User, Calendar, PlusCircle, Clock } from 'lucide-react';
 import { format, parseISO, subDays, isAfter } from 'date-fns';
 import html2pdf from 'html2pdf.js';
+import { db } from '../firebase';
+import { collection, onSnapshot, addDoc, deleteDoc, doc, setDoc, query, orderBy } from 'firebase/firestore';
 
 interface TransferPatient {
   id: string;
@@ -83,10 +85,14 @@ export default function DutyReportManagement({ onBack }: DutyReportManagementPro
   });
 
   useEffect(() => {
-    const savedReports = localStorage.getItem('duty_reports');
-    if (savedReports) {
-      setReports(JSON.parse(savedReports));
-    }
+    const q = query(collection(db, 'duty_reports'), orderBy('createdAt', 'desc'));
+    const unsubscribe = onSnapshot(q, (snapshot) => {
+      setReports(snapshot.docs.map(doc => ({ ...doc.data(), id: doc.id } as DutyReport)));
+    }, (error) => {
+      console.error("Error fetching duty_reports:", error);
+    });
+
+    return () => unsubscribe();
   }, []);
 
   // Effect to trigger PDF generation after state update
@@ -96,12 +102,7 @@ export default function DutyReportManagement({ onBack }: DutyReportManagementPro
     }
   }, [reportToPrint]);
 
-  const saveReports = (newReports: DutyReport[]) => {
-    setReports(newReports);
-    localStorage.setItem('duty_reports', JSON.stringify(newReports));
-  };
-
-  const handleSave = () => {
+  const handleSave = async () => {
     if (!formData.date || !formData.doctor) {
       alert('Vui lòng nhập ngày báo cáo và bác sĩ trực');
       return;
@@ -121,19 +122,27 @@ export default function DutyReportManagement({ onBack }: DutyReportManagementPro
       createdAt: formData.createdAt || new Date().toISOString()
     };
 
-    if (formData.id) {
-      saveReports(reports.map(r => r.id === formData.id ? newReport : r));
-    } else {
-      saveReports([newReport, ...reports]);
+    try {
+      if (formData.id) {
+        await setDoc(doc(db, 'duty_reports', formData.id), newReport);
+      } else {
+        await addDoc(collection(db, 'duty_reports'), newReport);
+      }
+      
+      setShowForm(false);
+      resetForm();
+    } catch (error) {
+      console.error("Error saving duty report:", error);
     }
-    
-    setShowForm(false);
-    resetForm();
   };
 
-  const handleDelete = (id: string) => {
-    saveReports(reports.filter(r => r.id !== id));
-    setDeleteConfirm(null);
+  const handleDelete = async (id: string) => {
+    try {
+      await deleteDoc(doc(db, 'duty_reports', id));
+      setDeleteConfirm(null);
+    } catch (error) {
+      console.error("Error deleting duty report:", error);
+    }
   };
 
   const resetForm = () => {
@@ -165,9 +174,9 @@ export default function DutyReportManagement({ onBack }: DutyReportManagementPro
     const opt = {
       margin:       15,
       filename:     `Bao_Cao_Truc_${format(parseISO(reportToPrint.date), 'dd_MM_yyyy')}.pdf`,
-      image:        { type: 'jpeg', quality: 0.98 },
+      image:        { type: 'jpeg' as const, quality: 0.98 },
       html2canvas:  { scale: 2, useCORS: true },
-      jsPDF:        { unit: 'mm', format: 'a4', orientation: 'portrait' }
+      jsPDF:        { unit: 'mm', format: 'a4', orientation: 'portrait' as const }
     };
 
     try {

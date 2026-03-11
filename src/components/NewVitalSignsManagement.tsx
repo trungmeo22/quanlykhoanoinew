@@ -1,6 +1,8 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import { Plus, Search, Edit2, Trash2, Activity, ArrowLeft, Calendar as CalendarIcon } from 'lucide-react';
 import { format, parseISO } from 'date-fns';
+import { collection, onSnapshot, doc, setDoc, deleteDoc, query, orderBy } from 'firebase/firestore';
+import { db, auth } from '../firebase';
 
 interface NewVitalSignRecord {
   id: string;
@@ -19,19 +21,8 @@ interface NewVitalSignsManagementProps {
 }
 
 export default function NewVitalSignsManagement({ onBack }: NewVitalSignsManagementProps) {
-  const [records, setRecords] = useState<NewVitalSignRecord[]>([
-    {
-      id: '1',
-      patientName: 'Nguyễn Văn A',
-      room: 'P.101',
-      datetime: format(new Date(), "yyyy-MM-dd'T'HH:mm"),
-      bloodPressure: '120/80',
-      pulse: 80,
-      temperature: 37,
-      spO2: 98,
-      note: 'Bệnh nhân mới vào viện'
-    }
-  ]);
+  const [records, setRecords] = useState<NewVitalSignRecord[]>([]);
+  const [loading, setLoading] = useState(true);
 
   const [searchTerm, setSearchTerm] = useState('');
   const [showAddModal, setShowAddModal] = useState(false);
@@ -47,6 +38,28 @@ export default function NewVitalSignsManagement({ onBack }: NewVitalSignsManagem
   const [temperature, setTemperature] = useState<number | ''>('');
   const [spO2, setSpO2] = useState<number | ''>('');
   const [note, setNote] = useState('');
+
+  useEffect(() => {
+    if (!auth.currentUser) {
+      setLoading(false);
+      return;
+    }
+
+    const q = query(collection(db, 'new_vs_records'), orderBy('datetime', 'desc'));
+    const unsubscribe = onSnapshot(q, (snapshot) => {
+      const recordsData: NewVitalSignRecord[] = [];
+      snapshot.forEach((doc) => {
+        recordsData.push(doc.data() as NewVitalSignRecord);
+      });
+      setRecords(recordsData);
+      setLoading(false);
+    }, (error) => {
+      console.error("Error fetching new VS records:", error);
+      setLoading(false);
+    });
+
+    return () => unsubscribe();
+  }, []);
 
   const filteredRecords = records.filter(r => 
     r.patientName.toLowerCase().includes(searchTerm.toLowerCase()) ||
@@ -68,30 +81,43 @@ export default function NewVitalSignsManagement({ onBack }: NewVitalSignsManagem
     groupedRecords[d].sort((a, b) => b.datetime.localeCompare(a.datetime));
   });
 
-  const handleSaveRecord = (e: React.FormEvent) => {
+  const handleSaveRecord = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (editingRecord) {
-      setRecords(records.map(r => 
-        r.id === editingRecord.id 
-          ? { ...r, patientName, room, datetime, bloodPressure, pulse, temperature, spO2, note }
-          : r
-      ));
-    } else {
-      const newRecord: NewVitalSignRecord = {
-        id: Date.now().toString(),
-        patientName,
-        room,
-        datetime,
-        bloodPressure,
-        pulse,
-        temperature,
-        spO2,
-        note
-      };
-      setRecords([newRecord, ...records]);
+    if (!auth.currentUser) return;
+
+    try {
+      if (editingRecord) {
+        const updatedRecord: NewVitalSignRecord = {
+          ...editingRecord,
+          patientName,
+          room,
+          datetime,
+          bloodPressure,
+          pulse,
+          temperature,
+          spO2,
+          note
+        };
+        await setDoc(doc(db, 'new_vs_records', editingRecord.id), updatedRecord);
+      } else {
+        const newRecord: NewVitalSignRecord = {
+          id: Date.now().toString(),
+          patientName,
+          room,
+          datetime,
+          bloodPressure,
+          pulse,
+          temperature,
+          spO2,
+          note
+        };
+        await setDoc(doc(db, 'new_vs_records', newRecord.id), newRecord);
+      }
+      setShowAddModal(false);
+      resetForm();
+    } catch (error) {
+      console.error("Error saving new VS record:", error);
     }
-    setShowAddModal(false);
-    resetForm();
   };
 
   const handleEditRecord = (record: NewVitalSignRecord) => {
@@ -103,13 +129,18 @@ export default function NewVitalSignsManagement({ onBack }: NewVitalSignsManagem
     setPulse(record.pulse);
     setTemperature(record.temperature);
     setSpO2(record.spO2);
-    setNote(record.note);
+    setNote(record.note || '');
     setShowAddModal(true);
   };
 
-  const handleDeleteRecord = (id: string) => {
-    setRecords(records.filter(r => r.id !== id));
-    setDeleteConfirm(null);
+  const handleDeleteRecord = async (id: string) => {
+    if (!auth.currentUser) return;
+    try {
+      await deleteDoc(doc(db, 'new_vs_records', id));
+      setDeleteConfirm(null);
+    } catch (error) {
+      console.error("Error deleting new VS record:", error);
+    }
   };
 
   const resetForm = () => {
@@ -123,6 +154,10 @@ export default function NewVitalSignsManagement({ onBack }: NewVitalSignsManagem
     setSpO2('');
     setNote('');
   };
+
+  if (loading) {
+    return <div className="p-8 text-center text-gray-500">Đang tải dữ liệu...</div>;
+  }
 
   return (
     <div className="space-y-6 animate-in fade-in duration-500">

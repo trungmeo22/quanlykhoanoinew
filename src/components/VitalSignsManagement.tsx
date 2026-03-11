@@ -1,5 +1,7 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import { Plus, Search, User, Edit2, Trash2, Activity, ArrowLeft } from 'lucide-react';
+import { collection, onSnapshot, doc, setDoc, deleteDoc, query, orderBy } from 'firebase/firestore';
+import { db, auth } from '../firebase';
 import VitalSignsDetail from './VitalSignsDetail';
 
 export interface VSPatient {
@@ -8,6 +10,7 @@ export interface VSPatient {
   room: string;
   doctor: string;
   note?: string;
+  createdAt: string;
 }
 
 interface VitalSignsManagementProps {
@@ -15,10 +18,8 @@ interface VitalSignsManagementProps {
 }
 
 export default function VitalSignsManagement({ onBack }: VitalSignsManagementProps) {
-  const [patients, setPatients] = useState<VSPatient[]>([
-    { id: '1', name: 'Nguyễn Văn A', room: 'P.101', doctor: 'BS. Bình', note: 'Theo dõi sát HA' },
-    { id: '2', name: 'Trần Thị B', room: 'P.102', doctor: 'BS. An', note: 'Bệnh nhân mới' },
-  ]);
+  const [patients, setPatients] = useState<VSPatient[]>([]);
+  const [loading, setLoading] = useState(true);
 
   const [searchTerm, setSearchTerm] = useState('');
   const [showAddModal, setShowAddModal] = useState(false);
@@ -32,32 +33,64 @@ export default function VitalSignsManagement({ onBack }: VitalSignsManagementPro
   const [doctor, setDoctor] = useState('');
   const [note, setNote] = useState('');
 
+  useEffect(() => {
+    if (!auth.currentUser) {
+      setLoading(false);
+      return;
+    }
+
+    const q = query(collection(db, 'vs_patients'), orderBy('createdAt', 'desc'));
+    const unsubscribe = onSnapshot(q, (snapshot) => {
+      const patientsData: VSPatient[] = [];
+      snapshot.forEach((doc) => {
+        patientsData.push(doc.data() as VSPatient);
+      });
+      setPatients(patientsData);
+      setLoading(false);
+    }, (error) => {
+      console.error("Error fetching VS patients:", error);
+      setLoading(false);
+    });
+
+    return () => unsubscribe();
+  }, []);
+
   const filteredPatients = patients.filter(p => 
     p.name.toLowerCase().includes(searchTerm.toLowerCase()) ||
     p.room.toLowerCase().includes(searchTerm.toLowerCase()) ||
     p.doctor.toLowerCase().includes(searchTerm.toLowerCase())
   );
 
-  const handleSavePatient = (e: React.FormEvent) => {
+  const handleSavePatient = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (editingPatient) {
-      setPatients(patients.map(p => 
-        p.id === editingPatient.id 
-          ? { ...p, name, room, doctor, note }
-          : p
-      ));
-    } else {
-      const newPatient: VSPatient = {
-        id: Date.now().toString(),
-        name,
-        room,
-        doctor,
-        note
-      };
-      setPatients([...patients, newPatient]);
+    if (!auth.currentUser) return;
+
+    try {
+      if (editingPatient) {
+        const updatedPatient: VSPatient = {
+          ...editingPatient,
+          name,
+          room,
+          doctor,
+          note
+        };
+        await setDoc(doc(db, 'vs_patients', editingPatient.id), updatedPatient);
+      } else {
+        const newPatient: VSPatient = {
+          id: Date.now().toString(),
+          name,
+          room,
+          doctor,
+          note,
+          createdAt: new Date().toISOString()
+        };
+        await setDoc(doc(db, 'vs_patients', newPatient.id), newPatient);
+      }
+      setShowAddModal(false);
+      resetForm();
+    } catch (error) {
+      console.error("Error saving VS patient:", error);
     }
-    setShowAddModal(false);
-    resetForm();
   };
 
   const handleEditPatient = (patient: VSPatient) => {
@@ -69,9 +102,14 @@ export default function VitalSignsManagement({ onBack }: VitalSignsManagementPro
     setShowAddModal(true);
   };
 
-  const handleDeletePatient = (id: string) => {
-    setPatients(patients.filter(p => p.id !== id));
-    setDeleteConfirm(null);
+  const handleDeletePatient = async (id: string) => {
+    if (!auth.currentUser) return;
+    try {
+      await deleteDoc(doc(db, 'vs_patients', id));
+      setDeleteConfirm(null);
+    } catch (error) {
+      console.error("Error deleting VS patient:", error);
+    }
   };
 
   const resetForm = () => {
@@ -89,6 +127,10 @@ export default function VitalSignsManagement({ onBack }: VitalSignsManagementPro
         onBack={() => setSelectedPatient(null)} 
       />
     );
+  }
+
+  if (loading) {
+    return <div className="p-8 text-center text-gray-500">Đang tải dữ liệu...</div>;
   }
 
   return (

@@ -1,4 +1,6 @@
 import React, { createContext, useContext, useState, useEffect } from 'react';
+import { db, auth } from '../firebase';
+import { doc, onSnapshot, setDoc } from 'firebase/firestore';
 
 export interface CustomField {
   id: string;
@@ -23,53 +25,91 @@ const defaultDepartments = ['Khoa Nội', 'Khoa Ngoại', 'Khoa Cấp cứu', 'K
 const SettingsContext = createContext<SettingsContextType | undefined>(undefined);
 
 export function SettingsProvider({ children }: { children: React.ReactNode }) {
-  const [departments, setDepartments] = useState<string[]>(() => {
-    const saved = localStorage.getItem('departments');
-    return saved ? JSON.parse(saved) : defaultDepartments;
-  });
-
-  const [functionFields, setFunctionFields] = useState<Record<string, CustomField[]>>(() => {
-    const saved = localStorage.getItem('functionFields');
-    return saved ? JSON.parse(saved) : {};
-  });
+  const [departments, setDepartments] = useState<string[]>(defaultDepartments);
+  const [functionFields, setFunctionFields] = useState<Record<string, CustomField[]>>({});
+  const [isAuthReady, setIsAuthReady] = useState(false);
 
   useEffect(() => {
-    localStorage.setItem('departments', JSON.stringify(departments));
-  }, [departments]);
+    const unsubscribe = auth.onAuthStateChanged((user) => {
+      setIsAuthReady(!!user);
+    });
+    return () => unsubscribe();
+  }, []);
 
   useEffect(() => {
-    localStorage.setItem('functionFields', JSON.stringify(functionFields));
-  }, [functionFields]);
+    if (!isAuthReady) return;
+
+    const settingsRef = doc(db, 'app_settings', 'settings');
+    const unsubscribe = onSnapshot(settingsRef, (docSnap) => {
+      if (docSnap.exists()) {
+        const data = docSnap.data();
+        if (data.departments) setDepartments(data.departments);
+        if (data.functionFields) setFunctionFields(data.functionFields);
+      } else {
+        // Initialize if not exists
+        setDoc(settingsRef, {
+          departments: defaultDepartments,
+          functionFields: {}
+        });
+      }
+    }, (error) => {
+      console.error("Error fetching settings:", error);
+    });
+
+    return () => unsubscribe();
+  }, [isAuthReady]);
+
+  const saveSettings = async (newDepartments: string[], newFunctionFields: Record<string, CustomField[]>) => {
+    if (!isAuthReady) return;
+    try {
+      await setDoc(doc(db, 'app_settings', 'settings'), {
+        departments: newDepartments,
+        functionFields: newFunctionFields
+      }, { merge: true });
+    } catch (error) {
+      console.error("Error saving settings:", error);
+    }
+  };
 
   const addDepartment = (dept: string) => {
     if (!departments.includes(dept)) {
-      setDepartments([...departments, dept]);
+      const newDepartments = [...departments, dept];
+      setDepartments(newDepartments);
+      saveSettings(newDepartments, functionFields);
     }
   };
 
   const removeDepartment = (dept: string) => {
-    setDepartments(departments.filter(d => d !== dept));
+    const newDepartments = departments.filter(d => d !== dept);
+    setDepartments(newDepartments);
+    saveSettings(newDepartments, functionFields);
   };
 
   const addField = (functionId: string, field: CustomField) => {
-    setFunctionFields(prev => ({
-      ...prev,
-      [functionId]: [...(prev[functionId] || []), field]
-    }));
+    const newFunctionFields = {
+      ...functionFields,
+      [functionId]: [...(functionFields[functionId] || []), field]
+    };
+    setFunctionFields(newFunctionFields);
+    saveSettings(departments, newFunctionFields);
   };
 
   const removeField = (functionId: string, fieldId: string) => {
-    setFunctionFields(prev => ({
-      ...prev,
-      [functionId]: (prev[functionId] || []).filter(f => f.id !== fieldId)
-    }));
+    const newFunctionFields = {
+      ...functionFields,
+      [functionId]: (functionFields[functionId] || []).filter(f => f.id !== fieldId)
+    };
+    setFunctionFields(newFunctionFields);
+    saveSettings(departments, newFunctionFields);
   };
 
   const updateField = (functionId: string, fieldId: string, field: CustomField) => {
-    setFunctionFields(prev => ({
-      ...prev,
-      [functionId]: (prev[functionId] || []).map(f => f.id === fieldId ? field : f)
-    }));
+    const newFunctionFields = {
+      ...functionFields,
+      [functionId]: (functionFields[functionId] || []).map(f => f.id === fieldId ? field : f)
+    };
+    setFunctionFields(newFunctionFields);
+    saveSettings(departments, newFunctionFields);
   };
 
   return (

@@ -1,6 +1,8 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import { ArrowLeft, Plus, Edit2, Trash2, Calendar as CalendarIcon, Activity } from 'lucide-react';
 import { format, parseISO } from 'date-fns';
+import { collection, onSnapshot, doc, setDoc, deleteDoc, query, where, orderBy } from 'firebase/firestore';
+import { db, auth } from '../firebase';
 import { VSPatient } from './VitalSignsManagement';
 
 interface VitalSignRecord {
@@ -21,30 +23,8 @@ interface VitalSignsDetailProps {
 }
 
 export default function VitalSignsDetail({ patient, onBack }: VitalSignsDetailProps) {
-  const [records, setRecords] = useState<VitalSignRecord[]>([
-    {
-      id: '1',
-      patientId: patient.id,
-      date: format(new Date(), 'yyyy-MM-dd'),
-      time: '08:00',
-      bloodPressure: '130/80',
-      pulse: 82,
-      spO2: 98,
-      temperature: 37.2,
-      note: 'ổn định'
-    },
-    {
-      id: '2',
-      patientId: patient.id,
-      date: format(new Date(), 'yyyy-MM-dd'),
-      time: '14:00',
-      bloodPressure: '140/85',
-      pulse: 90,
-      spO2: 97,
-      temperature: 37.5,
-      note: 'hơi sốt'
-    }
-  ]);
+  const [records, setRecords] = useState<VitalSignRecord[]>([]);
+  const [loading, setLoading] = useState(true);
 
   const [showAddForm, setShowAddForm] = useState(false);
   const [editingRecord, setEditingRecord] = useState<VitalSignRecord | null>(null);
@@ -59,22 +39,54 @@ export default function VitalSignsDetail({ patient, onBack }: VitalSignsDetailPr
   const [temperature, setTemperature] = useState<number | ''>('');
   const [note, setNote] = useState('');
 
-  const handleSaveNew = (e: React.FormEvent) => {
-    e.preventDefault();
-    const newRecord: VitalSignRecord = {
-      id: Date.now().toString(),
-      patientId: patient.id,
-      date,
-      time,
-      bloodPressure,
-      pulse,
-      spO2,
-      temperature,
-      note
-    };
+  useEffect(() => {
+    if (!auth.currentUser) {
+      setLoading(false);
+      return;
+    }
 
-    setRecords([...records, newRecord]);
-    resetForm();
+    const q = query(
+      collection(db, 'vs_records'),
+      where('patientId', '==', patient.id)
+    );
+
+    const unsubscribe = onSnapshot(q, (snapshot) => {
+      const recordsData: VitalSignRecord[] = [];
+      snapshot.forEach((doc) => {
+        recordsData.push(doc.data() as VitalSignRecord);
+      });
+      setRecords(recordsData);
+      setLoading(false);
+    }, (error) => {
+      console.error("Error fetching VS records:", error);
+      setLoading(false);
+    });
+
+    return () => unsubscribe();
+  }, [patient.id]);
+
+  const handleSaveNew = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!auth.currentUser) return;
+
+    try {
+      const newRecord: VitalSignRecord = {
+        id: Date.now().toString(),
+        patientId: patient.id,
+        date,
+        time,
+        bloodPressure,
+        pulse,
+        spO2,
+        temperature,
+        note
+      };
+
+      await setDoc(doc(db, 'vs_records', newRecord.id), newRecord);
+      resetForm();
+    } catch (error) {
+      console.error("Error saving VS record:", error);
+    }
   };
 
   const handleEditClick = (record: VitalSignRecord) => {
@@ -85,25 +97,40 @@ export default function VitalSignsDetail({ patient, onBack }: VitalSignsDetailPr
     setPulse(record.pulse);
     setSpO2(record.spO2);
     setTemperature(record.temperature);
-    setNote(record.note);
+    setNote(record.note || '');
   };
 
-  const handleSaveEdit = (e: React.FormEvent) => {
+  const handleSaveEdit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!editingRecord) return;
+    if (!editingRecord || !auth.currentUser) return;
 
-    setRecords(records.map(r => 
-      r.id === editingRecord.id 
-        ? { ...r, date, time, bloodPressure, pulse, spO2, temperature, note }
-        : r
-    ));
-    setEditingRecord(null);
-    resetForm();
+    try {
+      const updatedRecord: VitalSignRecord = {
+        ...editingRecord,
+        date,
+        time,
+        bloodPressure,
+        pulse,
+        spO2,
+        temperature,
+        note
+      };
+      await setDoc(doc(db, 'vs_records', editingRecord.id), updatedRecord);
+      setEditingRecord(null);
+      resetForm();
+    } catch (error) {
+      console.error("Error updating VS record:", error);
+    }
   };
 
-  const handleDelete = (id: string) => {
-    setRecords(records.filter(r => r.id !== id));
-    setDeleteConfirm(null);
+  const handleDelete = async (id: string) => {
+    if (!auth.currentUser) return;
+    try {
+      await deleteDoc(doc(db, 'vs_records', id));
+      setDeleteConfirm(null);
+    } catch (error) {
+      console.error("Error deleting VS record:", error);
+    }
   };
 
   const resetForm = () => {
@@ -132,6 +159,10 @@ export default function VitalSignsDetail({ patient, onBack }: VitalSignsDetailPr
   sortedDates.forEach(d => {
     groupedRecords[d].sort((a, b) => a.time.localeCompare(b.time));
   });
+
+  if (loading) {
+    return <div className="p-8 text-center text-gray-500">Đang tải dữ liệu...</div>;
+  }
 
   return (
     <div className="space-y-6 animate-in fade-in duration-500">

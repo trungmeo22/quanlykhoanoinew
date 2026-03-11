@@ -38,13 +38,8 @@ export default function ErrorReportDashboard() {
     return Object.entries(counts).map(([name, value]) => ({ name, value }));
   }, [filteredErrors]);
 
-  const handleSave = () => {
-    const reports: ErrorReport[] = newErrors.map(e => ({
-      ...e,
-      id: Math.random().toString(36).substr(2, 9),
-      created_at: new Date().toISOString()
-    }));
-    addErrorReports(reports);
+  const handleSave = async () => {
+    await addErrorReports(newErrors);
     setIsFormOpen(false);
     setNewErrors([{ date: format(new Date(), 'yyyy-MM-dd'), error_description: '', error_group: 'Khác', responsibility: 'Khác' }]);
   };

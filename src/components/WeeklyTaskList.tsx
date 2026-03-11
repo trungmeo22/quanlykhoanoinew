@@ -1,15 +1,11 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import { WeeklyTask, TaskStatus } from '../types';
 import { Plus, Edit2, Trash2, CheckCircle2, Circle, Clock, AlertCircle } from 'lucide-react';
-
-const INITIAL_TASKS: WeeklyTask[] = [
-  { id: '1', title: 'Cập nhật phác đồ điều trị', assignee: 'BS Minh', status: 'Đang làm', deadline: '2023-03-15' },
-  { id: '2', title: 'Kiểm tra máy Holter', assignee: 'Điều dưỡng Hoa', status: 'Chưa làm', deadline: '2023-03-12' },
-  { id: '3', title: 'Hoàn thành báo cáo tháng', assignee: 'BS Nam', status: 'Đã xong', deadline: '2023-03-10' },
-];
+import { db } from '../firebase';
+import { collection, onSnapshot, addDoc, deleteDoc, doc, setDoc, query, orderBy } from 'firebase/firestore';
 
 export default function WeeklyTaskList() {
-  const [tasks, setTasks] = useState<WeeklyTask[]>(INITIAL_TASKS);
+  const [tasks, setTasks] = useState<WeeklyTask[]>([]);
   const [isAdding, setIsAdding] = useState(false);
   const [editingId, setEditingId] = useState<string | null>(null);
   const [deleteConfirm, setDeleteConfirm] = useState<string | null>(null);
@@ -20,21 +16,34 @@ export default function WeeklyTaskList() {
   const [deadline, setDeadline] = useState('');
   const [status, setStatus] = useState<TaskStatus>('Chưa làm');
 
-  const handleAdd = (e: React.FormEvent) => {
+  useEffect(() => {
+    const q = query(collection(db, 'weekly_tasks'), orderBy('deadline', 'asc'));
+    const unsubscribe = onSnapshot(q, (snapshot) => {
+      setTasks(snapshot.docs.map(doc => ({ ...doc.data(), id: doc.id } as WeeklyTask)));
+    }, (error) => {
+      console.error("Error fetching weekly tasks:", error);
+    });
+    return () => unsubscribe();
+  }, []);
+
+  const handleAdd = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!title || !assignee || !deadline) return;
     
-    const newTask: WeeklyTask = {
-      id: Date.now().toString(),
+    const newTask: Omit<WeeklyTask, 'id'> = {
       title,
       assignee,
       deadline,
       status
     };
     
-    setTasks([...tasks, newTask]);
-    setIsAdding(false);
-    resetForm();
+    try {
+      await addDoc(collection(db, 'weekly_tasks'), newTask);
+      setIsAdding(false);
+      resetForm();
+    } catch (error) {
+      console.error("Error adding task:", error);
+    }
   };
 
   const handleEdit = (task: WeeklyTask) => {
@@ -46,17 +55,28 @@ export default function WeeklyTaskList() {
     setIsAdding(true);
   };
 
-  const handleUpdate = (e: React.FormEvent) => {
+  const handleUpdate = async (e: React.FormEvent) => {
     e.preventDefault();
-    setTasks(tasks.map(t => t.id === editingId ? { ...t, title, assignee, deadline, status } : t));
-    setEditingId(null);
-    setIsAdding(false);
-    resetForm();
+    if (!editingId) return;
+
+    const updatedTask = { title, assignee, deadline, status };
+    try {
+      await setDoc(doc(db, 'weekly_tasks', editingId), updatedTask, { merge: true });
+      setEditingId(null);
+      setIsAdding(false);
+      resetForm();
+    } catch (error) {
+      console.error("Error updating task:", error);
+    }
   };
 
-  const handleDelete = (id: string) => {
-    setTasks(tasks.filter(t => t.id !== id));
-    setDeleteConfirm(null);
+  const handleDelete = async (id: string) => {
+    try {
+      await deleteDoc(doc(db, 'weekly_tasks', id));
+      setDeleteConfirm(null);
+    } catch (error) {
+      console.error("Error deleting task:", error);
+    }
   };
 
   const resetForm = () => {

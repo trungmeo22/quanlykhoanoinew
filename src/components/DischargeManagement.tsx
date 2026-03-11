@@ -1,6 +1,8 @@
 import React, { useState, useEffect } from 'react';
 import { ArrowLeft, Plus, Search, Calendar as CalendarIcon, Edit2, Trash2, Activity, Save, X, AlertCircle } from 'lucide-react';
 import { format, parseISO, subDays, isAfter, startOfDay } from 'date-fns';
+import { db } from '../firebase';
+import { collection, onSnapshot, addDoc, deleteDoc, doc, setDoc, query, orderBy } from 'firebase/firestore';
 
 interface DischargeRecord {
   id: string;
@@ -39,16 +41,15 @@ export default function DischargeManagement({ onBack }: DischargeManagementProps
   const [editingRecord, setEditingRecord] = useState<DischargeRecord | null>(null);
 
   useEffect(() => {
-    const savedRecords = localStorage.getItem('discharge_records');
-    if (savedRecords) {
-      setRecords(JSON.parse(savedRecords));
-    }
-  }, []);
+    const q = query(collection(db, 'discharge_records'), orderBy('createdAt', 'desc'));
+    const unsubscribe = onSnapshot(q, (snapshot) => {
+      setRecords(snapshot.docs.map(doc => ({ ...doc.data(), id: doc.id } as DischargeRecord)));
+    }, (error) => {
+      console.error("Error fetching discharge_records:", error);
+    });
 
-  const saveRecords = (newRecords: DischargeRecord[]) => {
-    setRecords(newRecords);
-    localStorage.setItem('discharge_records', JSON.stringify(newRecords));
-  };
+    return () => unsubscribe();
+  }, []);
 
   const handleAddRow = () => {
     setNewRows([...newRows, { id: Date.now().toString(), patientName: '', room: '', note: '' }]);
@@ -64,7 +65,7 @@ export default function DischargeManagement({ onBack }: DischargeManagementProps
     setNewRows(newRows.map(row => row.id === id ? { ...row, [field]: value } : row));
   };
 
-  const handleSaveAll = () => {
+  const handleSaveAll = async () => {
     // Filter out empty rows
     const validRows = newRows.filter(row => row.patientName.trim() !== '');
     
@@ -76,36 +77,46 @@ export default function DischargeManagement({ onBack }: DischargeManagementProps
     const newRecords: DischargeRecord[] = validRows.map(row => ({
       id: Date.now().toString() + Math.random().toString(36).substr(2, 9),
       patientName: row.patientName,
-      room: row.room,
-      note: row.note,
+      room: row.room || '',
+      note: row.note || '',
       date: addDate,
       createdAt: new Date().toISOString()
     }));
 
-    saveRecords([...records, ...newRecords]);
-    setShowAddModal(false);
-    setNewRows([{ id: Date.now().toString(), patientName: '', room: '', note: '' }]);
-    setAddDate(format(new Date(), 'yyyy-MM-dd'));
+    try {
+      await Promise.all(newRecords.map(async (record) => {
+        await addDoc(collection(db, 'discharge_records'), record);
+      }));
+      setShowAddModal(false);
+      setNewRows([{ id: Date.now().toString(), patientName: '', room: '', note: '' }]);
+      setAddDate(format(new Date(), 'yyyy-MM-dd'));
+    } catch (error) {
+      console.error("Error adding discharge records:", error);
+    }
   };
 
-  const handleEditSave = () => {
+  const handleEditSave = async () => {
     if (!editingRecord || !editingRecord.patientName.trim()) {
       alert('Vui lòng nhập tên bệnh nhân');
       return;
     }
 
-    const updatedRecords = records.map(r => 
-      r.id === editingRecord.id ? editingRecord : r
-    );
-    saveRecords(updatedRecords);
-    setShowEditModal(false);
-    setEditingRecord(null);
+    try {
+      await setDoc(doc(db, 'discharge_records', editingRecord.id), editingRecord);
+      setShowEditModal(false);
+      setEditingRecord(null);
+    } catch (error) {
+      console.error("Error updating discharge record:", error);
+    }
   };
 
-  const handleDelete = (id: string) => {
-    const updatedRecords = records.filter(r => r.id !== id);
-    saveRecords(updatedRecords);
-    setDeleteConfirm(null);
+  const handleDelete = async (id: string) => {
+    try {
+      await deleteDoc(doc(db, 'discharge_records', id));
+      setDeleteConfirm(null);
+    } catch (error) {
+      console.error("Error deleting discharge record:", error);
+    }
   };
 
   // Filter records: last 5 days and matching search term

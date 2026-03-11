@@ -1,12 +1,15 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import { ArrowLeft, Plus, Search, User, Edit2, Trash2, ChevronRight } from 'lucide-react';
 import BloodGlucoseDetail from './BloodGlucoseDetail';
+import { db } from '../firebase';
+import { collection, onSnapshot, addDoc, deleteDoc, doc, setDoc, query, orderBy } from 'firebase/firestore';
 
-interface BGPatient {
+export interface BGPatient {
   id: string;
   name: string;
   room: string;
   doctor: string;
+  createdAt?: string;
 }
 
 interface BloodGlucoseManagementProps {
@@ -14,10 +17,7 @@ interface BloodGlucoseManagementProps {
 }
 
 export default function BloodGlucoseManagement({ onBack }: BloodGlucoseManagementProps) {
-  const [patients, setPatients] = useState<BGPatient[]>([
-    { id: '1', name: 'Nguyễn Văn A', room: 'P.101', doctor: 'BS. Hùng' },
-    { id: '2', name: 'Trần Thị B', room: 'P.102', doctor: 'BS. Lan' },
-  ]);
+  const [patients, setPatients] = useState<BGPatient[]>([]);
   const [searchTerm, setSearchTerm] = useState('');
   const [showAddForm, setShowAddForm] = useState(false);
   const [editingPatient, setEditingPatient] = useState<BGPatient | null>(null);
@@ -29,28 +29,43 @@ export default function BloodGlucoseManagement({ onBack }: BloodGlucoseManagemen
   const [room, setRoom] = useState('');
   const [doctor, setDoctor] = useState('');
 
+  useEffect(() => {
+    const q = query(collection(db, 'bg_patients'), orderBy('createdAt', 'desc'));
+    const unsubscribe = onSnapshot(q, (snapshot) => {
+      setPatients(snapshot.docs.map(doc => ({ ...doc.data(), id: doc.id } as BGPatient)));
+    }, (error) => {
+      console.error("Error fetching bg_patients:", error);
+    });
+
+    return () => unsubscribe();
+  }, []);
+
   const filteredPatients = patients.filter(p => 
     p.name.toLowerCase().includes(searchTerm.toLowerCase()) ||
     p.room.toLowerCase().includes(searchTerm.toLowerCase()) ||
     p.doctor.toLowerCase().includes(searchTerm.toLowerCase())
   );
 
-  const handleSave = (e: React.FormEvent) => {
+  const handleSave = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (editingPatient) {
-      setPatients(patients.map(p => 
-        p.id === editingPatient.id ? { ...p, name, room, doctor } : p
-      ));
-    } else {
-      const newPatient: BGPatient = {
-        id: Date.now().toString(),
-        name,
-        room,
-        doctor
-      };
-      setPatients([newPatient, ...patients]);
+    try {
+      if (editingPatient) {
+        const updatedPatient = { ...editingPatient, name, room, doctor };
+        await setDoc(doc(db, 'bg_patients', editingPatient.id), updatedPatient);
+      } else {
+        const newPatient: BGPatient = {
+          id: Date.now().toString(),
+          name,
+          room,
+          doctor,
+          createdAt: new Date().toISOString()
+        };
+        await addDoc(collection(db, 'bg_patients'), newPatient);
+      }
+      resetForm();
+    } catch (error) {
+      console.error("Error saving patient:", error);
     }
-    resetForm();
   };
 
   const handleEdit = (patient: BGPatient, e: React.MouseEvent) => {
@@ -62,9 +77,13 @@ export default function BloodGlucoseManagement({ onBack }: BloodGlucoseManagemen
     setShowAddForm(true);
   };
 
-  const handleDelete = (id: string) => {
-    setPatients(patients.filter(p => p.id !== id));
-    setDeleteConfirm(null);
+  const handleDelete = async (id: string) => {
+    try {
+      await deleteDoc(doc(db, 'bg_patients', id));
+      setDeleteConfirm(null);
+    } catch (error) {
+      console.error("Error deleting patient:", error);
+    }
   };
 
   const resetForm = () => {

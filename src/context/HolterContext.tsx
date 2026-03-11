@@ -1,5 +1,7 @@
 import React, { createContext, useContext, useState, useEffect } from 'react';
 import { HolterRecord } from '../types';
+import { db, auth } from '../firebase';
+import { collection, onSnapshot, query, where } from 'firebase/firestore';
 
 interface HolterContextType {
   haRecords: HolterRecord[];
@@ -8,88 +10,42 @@ interface HolterContextType {
   setEcgRecords: React.Dispatch<React.SetStateAction<HolterRecord[]>>;
 }
 
-const INITIAL_HA_DATA: HolterRecord[] = [
-  {
-    id: '1',
-    patientName: 'Nguyễn Văn A',
-    roomOrDept: 'Phòng 301',
-    status: 'Chưa lắp',
-    scheduledDate: new Date().toISOString(),
-  },
-  {
-    id: '2',
-    patientName: 'Trần Văn B',
-    roomOrDept: 'ICU',
-    status: 'Chưa lắp',
-    scheduledDate: new Date().toISOString(),
-  },
-  {
-    id: '3',
-    patientName: 'Lê Văn C',
-    roomOrDept: 'Phòng 205',
-    status: 'Đang lắp',
-    scheduledDate: new Date().toISOString(),
-  },
-  {
-    id: '4',
-    patientName: 'Phạm Văn D',
-    roomOrDept: 'Nội tổng hợp',
-    status: 'Đã tháo',
-    scheduledDate: new Date().toISOString(),
-  }
-];
-
-const INITIAL_ECG_DATA: HolterRecord[] = [
-  {
-    id: '1',
-    patientName: 'Nguyễn Văn A',
-    roomOrDept: 'Phòng 301',
-    status: 'Chưa lắp',
-    scheduledDate: new Date().toISOString(),
-  },
-  {
-    id: '2',
-    patientName: 'Trần Văn B',
-    roomOrDept: 'ICU',
-    status: 'Chưa lắp',
-    scheduledDate: new Date().toISOString(),
-  },
-  {
-    id: '3',
-    patientName: 'Lê Văn C',
-    roomOrDept: 'Phòng 205',
-    status: 'Đang lắp',
-    scheduledDate: new Date().toISOString(),
-  },
-  {
-    id: '4',
-    patientName: 'Phạm Văn D',
-    roomOrDept: 'Nội tổng hợp',
-    status: 'Đã tháo',
-    scheduledDate: new Date().toISOString(),
-  }
-];
-
 const HolterContext = createContext<HolterContextType | undefined>(undefined);
 
 export function HolterProvider({ children }: { children: React.ReactNode }) {
-  const [haRecords, setHaRecords] = useState<HolterRecord[]>(() => {
-    const saved = localStorage.getItem('haRecords');
-    return saved ? JSON.parse(saved) : INITIAL_HA_DATA;
-  });
-  const [ecgRecords, setEcgRecords] = useState<HolterRecord[]>(() => {
-    const saved = localStorage.getItem('ecgRecords');
-    return saved ? JSON.parse(saved) : INITIAL_ECG_DATA;
-  });
+  const [haRecords, setHaRecords] = useState<HolterRecord[]>([]);
+  const [ecgRecords, setEcgRecords] = useState<HolterRecord[]>([]);
 
   useEffect(() => {
-    localStorage.setItem('haRecords', JSON.stringify(haRecords));
-  }, [haRecords]);
+    const unsubscribe = auth.onAuthStateChanged((user) => {
+      if (user) {
+        const haQuery = query(collection(db, 'holter_records'), where('type', '==', 'HA'));
+        const unsubscribeHa = onSnapshot(haQuery, (snapshot) => {
+          setHaRecords(snapshot.docs.map(d => ({ ...d.data(), id: d.id } as HolterRecord)));
+        }, (error) => {
+          console.error("Error fetching HA records:", error);
+        });
 
-  useEffect(() => {
-    localStorage.setItem('ecgRecords', JSON.stringify(ecgRecords));
-  }, [ecgRecords]);
+        const ecgQuery = query(collection(db, 'holter_records'), where('type', '==', 'ECG'));
+        const unsubscribeEcg = onSnapshot(ecgQuery, (snapshot) => {
+          setEcgRecords(snapshot.docs.map(d => ({ ...d.data(), id: d.id } as HolterRecord)));
+        }, (error) => {
+          console.error("Error fetching ECG records:", error);
+        });
 
+        return () => {
+          unsubscribeHa();
+          unsubscribeEcg();
+        };
+      } else {
+        setHaRecords([]);
+        setEcgRecords([]);
+      }
+    });
+
+    return () => unsubscribe();
+  }, []);
+  
   return (
     <HolterContext.Provider value={{ haRecords, setHaRecords, ecgRecords, setEcgRecords }}>
       {children}

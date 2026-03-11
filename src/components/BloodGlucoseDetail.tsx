@@ -1,13 +1,9 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import { ArrowLeft, Plus, Edit2, Trash2, Calendar as CalendarIcon, Clock, Activity } from 'lucide-react';
 import { format, parseISO } from 'date-fns';
-
-interface BGPatient {
-  id: string;
-  name: string;
-  room: string;
-  doctor: string;
-}
+import { BGPatient } from './BloodGlucoseManagement';
+import { db } from '../firebase';
+import { collection, onSnapshot, addDoc, deleteDoc, doc, setDoc, query, where, orderBy } from 'firebase/firestore';
 
 interface BGRecord {
   id: string;
@@ -18,6 +14,7 @@ interface BGRecord {
   insulinType?: string;
   dose?: number | '';
   note?: string;
+  createdAt?: string;
 }
 
 interface BloodGlucoseDetailProps {
@@ -28,28 +25,7 @@ interface BloodGlucoseDetailProps {
 const TIME_SLOTS = ['06:00', '11:00', '17:00', '21:00'];
 
 export default function BloodGlucoseDetail({ patient, onBack }: BloodGlucoseDetailProps) {
-  const [records, setRecords] = useState<BGRecord[]>([
-    {
-      id: '1',
-      patientId: patient.id,
-      date: format(new Date(), 'yyyy-MM-dd'),
-      time: '06:00',
-      testResult: 8.2,
-      insulinType: 'Actrapid',
-      dose: 4,
-      note: 'Trước ăn sáng'
-    },
-    {
-      id: '2',
-      patientId: patient.id,
-      date: format(new Date(), 'yyyy-MM-dd'),
-      time: '11:00',
-      testResult: '',
-      insulinType: '',
-      dose: '',
-      note: ''
-    }
-  ]);
+  const [records, setRecords] = useState<BGRecord[]>([]);
 
   const [showAddForm, setShowAddForm] = useState(false);
   const [editingRecord, setEditingRecord] = useState<BGRecord | null>(null);
@@ -67,6 +43,17 @@ export default function BloodGlucoseDetail({ patient, onBack }: BloodGlucoseDeta
   const [editInsulinType, setEditInsulinType] = useState('');
   const [editDose, setEditDose] = useState<number | ''>('');
   const [editNote, setEditNote] = useState('');
+
+  useEffect(() => {
+    const q = query(collection(db, 'bg_records'), where('patientId', '==', patient.id));
+    const unsubscribe = onSnapshot(q, (snapshot) => {
+      setRecords(snapshot.docs.map(doc => ({ ...doc.data(), id: doc.id } as BGRecord)));
+    }, (error) => {
+      console.error("Error fetching bg_records:", error);
+    });
+
+    return () => unsubscribe();
+  }, [patient.id]);
 
   const toggleTimeSlot = (time: string) => {
     if (selectedTimes.includes(time)) {
@@ -104,7 +91,7 @@ export default function BloodGlucoseDetail({ patient, onBack }: BloodGlucoseDeta
     });
   };
 
-  const handleSaveNewDay = (e: React.FormEvent) => {
+  const handleSaveNewDay = async (e: React.FormEvent) => {
     e.preventDefault();
     if (selectedTimes.length === 0) return;
 
@@ -116,11 +103,18 @@ export default function BloodGlucoseDetail({ patient, onBack }: BloodGlucoseDeta
       testResult: formData[time].testResult,
       insulinType: formData[time].insulinType,
       dose: formData[time].dose,
-      note: formData[time].note
+      note: formData[time].note,
+      createdAt: new Date().toISOString()
     }));
 
-    setRecords([...records, ...newRecords]);
-    resetAddForm();
+    try {
+      await Promise.all(newRecords.map(async (record) => {
+        await addDoc(collection(db, 'bg_records'), record);
+      }));
+      resetAddForm();
+    } catch (error) {
+      console.error("Error saving new day records:", error);
+    }
   };
 
   const handleEditClick = (record: BGRecord) => {
@@ -132,21 +126,26 @@ export default function BloodGlucoseDetail({ patient, onBack }: BloodGlucoseDeta
     setEditNote(record.note || '');
   };
 
-  const handleSaveEdit = (e: React.FormEvent) => {
+  const handleSaveEdit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!editingRecord) return;
 
-    setRecords(records.map(r => 
-      r.id === editingRecord.id 
-        ? { ...r, time: editTime, testResult: editTestResult, insulinType: editInsulinType, dose: editDose, note: editNote }
-        : r
-    ));
-    setEditingRecord(null);
+    const updatedRecord = { ...editingRecord, time: editTime, testResult: editTestResult, insulinType: editInsulinType, dose: editDose, note: editNote };
+    try {
+      await setDoc(doc(db, 'bg_records', editingRecord.id), updatedRecord);
+      setEditingRecord(null);
+    } catch (error) {
+      console.error("Error saving edit:", error);
+    }
   };
 
-  const handleDelete = (id: string) => {
-    setRecords(records.filter(r => r.id !== id));
-    setDeleteConfirm(null);
+  const handleDelete = async (id: string) => {
+    try {
+      await deleteDoc(doc(db, 'bg_records', id));
+      setDeleteConfirm(null);
+    } catch (error) {
+      console.error("Error deleting record:", error);
+    }
   };
 
   const resetAddForm = () => {

@@ -1,4 +1,6 @@
 import React, { createContext, useContext, useState, useEffect } from 'react';
+import { db, auth } from '../firebase';
+import { doc, onSnapshot, setDoc } from 'firebase/firestore';
 
 type ThemeColor = 'blue' | 'green' | 'purple' | 'orange';
 type ThemeMode = 'light' | 'dark';
@@ -13,17 +15,65 @@ interface ThemeContextType {
 const ThemeContext = createContext<ThemeContextType | undefined>(undefined);
 
 export const ThemeProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
-  const [themeColor, setThemeColor] = useState<ThemeColor>(() => (localStorage.getItem('themeColor') as ThemeColor) || 'blue');
-  const [themeMode, setThemeMode] = useState<ThemeMode>(() => {
-    const saved = localStorage.getItem('themeMode') as ThemeMode;
-    if (saved) return saved;
-    return window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light';
-  });
+  const [themeColor, setThemeColor] = useState<ThemeColor>('blue');
+  const [themeMode, setThemeMode] = useState<ThemeMode>('light');
+  const [isAuthReady, setIsAuthReady] = useState(false);
 
   useEffect(() => {
-    localStorage.setItem('themeColor', themeColor);
-    localStorage.setItem('themeMode', themeMode);
-    
+    const unsubscribe = auth.onAuthStateChanged((user) => {
+      setIsAuthReady(!!user);
+    });
+    return () => unsubscribe();
+  }, []);
+
+  useEffect(() => {
+    if (!isAuthReady || !auth.currentUser) return;
+
+    const userSettingsRef = doc(db, 'user_settings', auth.currentUser.uid);
+    const unsubscribe = onSnapshot(userSettingsRef, (docSnap) => {
+      if (docSnap.exists()) {
+        const data = docSnap.data();
+        if (data.themeColor) setThemeColor(data.themeColor as ThemeColor);
+        if (data.themeMode) setThemeMode(data.themeMode as ThemeMode);
+      } else {
+        // Initialize if not exists
+        const defaultMode = window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light';
+        setThemeMode(defaultMode);
+        setDoc(userSettingsRef, {
+          themeColor: 'blue',
+          themeMode: defaultMode
+        });
+      }
+    }, (error) => {
+      console.error("Error fetching user settings:", error);
+    });
+
+    return () => unsubscribe();
+  }, [isAuthReady]);
+
+  const saveSettings = async (color: ThemeColor, mode: ThemeMode) => {
+    if (!isAuthReady || !auth.currentUser) return;
+    try {
+      await setDoc(doc(db, 'user_settings', auth.currentUser.uid), {
+        themeColor: color,
+        themeMode: mode
+      }, { merge: true });
+    } catch (error) {
+      console.error("Error saving user settings:", error);
+    }
+  };
+
+  const handleSetThemeColor = (color: ThemeColor) => {
+    setThemeColor(color);
+    saveSettings(color, themeMode);
+  };
+
+  const handleSetThemeMode = (mode: ThemeMode) => {
+    setThemeMode(mode);
+    saveSettings(themeColor, mode);
+  };
+
+  useEffect(() => {
     const root = window.document.documentElement;
     
     // Remove old color classes
@@ -42,7 +92,12 @@ export const ThemeProvider: React.FC<{ children: React.ReactNode }> = ({ childre
   }, [themeColor, themeMode]);
 
   return (
-    <ThemeContext.Provider value={{ themeColor, setThemeColor, themeMode, setThemeMode }}>
+    <ThemeContext.Provider value={{ 
+      themeColor, 
+      setThemeColor: handleSetThemeColor, 
+      themeMode, 
+      setThemeMode: handleSetThemeMode 
+    }}>
       {children}
     </ThemeContext.Provider>
   );

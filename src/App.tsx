@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import { ThemeProvider } from './context/ThemeContext';
 import { SettingsProvider } from './context/SettingsContext';
 import { HolterProvider } from './context/HolterContext';
@@ -19,17 +19,39 @@ import NewVitalSignsManagement from './components/NewVitalSignsManagement';
 import DischargeManagement from './components/DischargeManagement';
 import DelayedTestResultManagement from './components/DelayedTestResultManagement';
 import DutyReportManagement from './components/DutyReportManagement';
+import { auth } from './firebase';
+import { onAuthStateChanged, signOut } from 'firebase/auth';
 
 function AppContent() {
-  const [isAuthenticated, setIsAuthenticated] = useState(() => localStorage.getItem('isAuthenticated') === 'true');
+  const [isAuthenticated, setIsAuthenticated] = useState(false);
+  const [loading, setLoading] = useState(true);
   const [currentView, setCurrentView] = useState('dashboard');
 
-  if (!isAuthenticated) {
-    return <Login onLogin={() => {
-      setIsAuthenticated(true);
-      localStorage.setItem('isAuthenticated', 'true');
-    }} />;
+  useEffect(() => {
+    const unsubscribe = onAuthStateChanged(auth, (user) => {
+      setIsAuthenticated(!!user);
+      setLoading(false);
+    });
+    return () => unsubscribe();
+  }, []);
+
+  if (loading) {
+    return <div className="min-h-screen flex items-center justify-center bg-gray-50 dark:bg-gray-900">
+      <div className="animate-spin rounded-full h-12 w-12 border-b-2 border-blue-600"></div>
+    </div>;
   }
+
+  if (!isAuthenticated) {
+    return <Login onLogin={() => {}} />;
+  }
+
+  const handleLogout = async () => {
+    try {
+      await signOut(auth);
+    } catch (error) {
+      console.error("Error signing out:", error);
+    }
+  };
 
   const renderView = () => {
     switch (currentView) {
@@ -66,10 +88,7 @@ function AppContent() {
 
   return (
     <Layout 
-      onLogout={() => {
-        setIsAuthenticated(false);
-        localStorage.removeItem('isAuthenticated');
-      }} 
+      onLogout={handleLogout} 
       currentView={currentView}
       setCurrentView={setCurrentView}
     >

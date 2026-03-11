@@ -1,0 +1,105 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // ===============================================================
+    // Helper Functions
+    // ===============================================================
+    function isAuthenticated() {
+      return request.auth != null;
+    }
+
+    function isOwner(userId) {
+      return isAuthenticated() && request.auth.uid == userId;
+    }
+
+    function hasRequiredFields(fields) {
+      return request.resource.data.keys().hasAll(fields);
+    }
+
+    function hasOnlyAllowedFields(fields) {
+      return request.resource.data.keys().hasOnly(fields);
+    }
+
+    function uidUnchanged() {
+      return !('uid' in request.resource.data) ||
+        request.resource.data.uid == request.auth.uid;
+    }
+
+    function uidNotModified() {
+      return !('uid' in request.resource.data) ||
+        request.resource.data.uid == resource.data.uid;
+    }
+
+    // ===============================================================
+    // Collections
+    // ===============================================================
+
+    match /holter_records/{recordId} {
+      allow read, write: if isAuthenticated();
+    }
+
+    match /holter_devices/{deviceId} {
+      allow read, write: if isAuthenticated();
+    }
+
+    match /weekly_tasks/{taskId} {
+      allow read, write: if isAuthenticated();
+    }
+
+    match /duty_reports/{reportId} {
+      allow read, write: if isAuthenticated();
+    }
+
+    match /daily_statistics_reports/{reportId} {
+      allow read, write: if isAuthenticated();
+    }
+
+    match /productivity_targets/targets {
+      allow read, write: if isAuthenticated();
+    }
+
+    match /error_reports/{reportId} {
+      allow read, write: if isAuthenticated();
+    }
+    match /bg_patients/{patientId} {
+      allow read, write: if isAuthenticated();
+    }
+
+    match /bg_records/{recordId} {
+      allow read, write: if isAuthenticated();
+    }
+
+    match /consultations/{consultationId} {
+      allow read, write: if isAuthenticated();
+    }
+
+    match /delayed_test_records/{recordId} {
+      allow read, write: if isAuthenticated();
+    }
+
+    match /discharge_records/{recordId} {
+      allow read, write: if isAuthenticated();
+    }
+
+    match /vs_patients/{patientId} {
+      allow read, write: if isAuthenticated();
+    }
+
+    match /vs_records/{recordId} {
+      allow read, write: if isAuthenticated();
+    }
+
+    match /new_vs_records/{recordId} {
+      allow read, write: if isAuthenticated();
+    }
+
+    match /app_settings/settings {
+      allow read, write: if isAuthenticated();
+    }
+
+    match /user_settings/{userId} {
+      allow read, write: if isOwner(userId);
+    }
+  }
+}

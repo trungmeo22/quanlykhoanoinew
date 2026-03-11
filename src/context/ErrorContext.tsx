@@ -1,9 +1,11 @@
 import React, { createContext, useContext, useState, useEffect } from 'react';
 import { ErrorReport } from '../types';
+import { db, auth } from '../firebase';
+import { collection, onSnapshot, addDoc, query, orderBy } from 'firebase/firestore';
 
 interface ErrorContextType {
   errorReports: ErrorReport[];
-  addErrorReports: (reports: ErrorReport[]) => void;
+  addErrorReports: (reports: Omit<ErrorReport, 'id' | 'created_at'>[]) => Promise<void>;
 }
 
 const ErrorContext = createContext<ErrorContextType | undefined>(undefined);
@@ -12,14 +14,34 @@ export const ErrorProvider: React.FC<{ children: React.ReactNode }> = ({ childre
   const [errorReports, setErrorReports] = useState<ErrorReport[]>([]);
 
   useEffect(() => {
-    const saved = localStorage.getItem('errorReports');
-    if (saved) setErrorReports(JSON.parse(saved));
+    const unsubscribeAuth = auth.onAuthStateChanged((user) => {
+      if (user) {
+        const q = query(collection(db, 'error_reports'), orderBy('created_at', 'desc'));
+        const unsubscribe = onSnapshot(q, (snapshot) => {
+          setErrorReports(snapshot.docs.map(doc => ({ ...doc.data(), id: doc.id } as ErrorReport)));
+        }, (error) => {
+          console.error("Error fetching error reports:", error);
+        });
+        return () => unsubscribe();
+      } else {
+        setErrorReports([]);
+      }
+    });
+    return () => unsubscribeAuth();
   }, []);
 
-  const addErrorReports = (reports: ErrorReport[]) => {
-    const updated = [...errorReports, ...reports];
-    setErrorReports(updated);
-    localStorage.setItem('errorReports', JSON.stringify(updated));
+  const addErrorReports = async (reports: Omit<ErrorReport, 'id' | 'created_at'>[]) => {
+    try {
+      await Promise.all(reports.map(async (report) => {
+        const newReport = {
+          ...report,
+          created_at: new Date().toISOString()
+        };
+        await addDoc(collection(db, 'error_reports'), newReport);
+      }));
+    } catch (error) {
+      console.error("Error adding error reports:", error);
+    }
   };
 
   return (

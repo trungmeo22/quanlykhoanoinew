@@ -4,6 +4,8 @@ import { format, parseISO, addHours } from 'date-fns';
 import { useHolter } from '../context/HolterContext';
 import { HolterRecord, HolterStatus } from '../types';
 import { checkCollision } from '../utils/holterUtils';
+import { db } from '../firebase';
+import { collection, addDoc, doc, setDoc, deleteDoc } from 'firebase/firestore';
 
 const STATUS_COLORS = {
   'Chưa lắp': 'bg-gray-100 text-gray-700 dark:bg-gray-800 dark:text-gray-300',
@@ -75,14 +77,18 @@ export default function HolterHAManagement({ onBack }: { onBack: () => void }) {
     setDeleteConfirmId(id);
   };
 
-  const confirmDelete = () => {
+  const confirmDelete = async () => {
     if (deleteConfirmId) {
-      setRecords(records.filter(r => r.id !== deleteConfirmId));
-      setDeleteConfirmId(null);
+      try {
+        await deleteDoc(doc(db, 'holter_records', deleteConfirmId));
+        setDeleteConfirmId(null);
+      } catch (error) {
+        console.error("Error deleting holter record:", error);
+      }
     }
   };
 
-  const handleSave = (e: React.FormEvent) => {
+  const handleSave = async (e: React.FormEvent) => {
     e.preventDefault();
     if (formData.status === 'Chưa lắp' || formData.status === 'Đang lắp') {
       const collisions = checkCollision(formData, records, 1, editingId);
@@ -94,17 +100,20 @@ export default function HolterHAManagement({ onBack }: { onBack: () => void }) {
     
     const isoDate = new Date(formData.scheduledDate as string).toISOString();
     
-    if (editingId) {
-      setRecords(records.map(r => r.id === editingId ? { ...r, ...formData, scheduledDate: isoDate } as HolterRecord : r));
-    } else {
-      const newRecord = {
-        ...formData,
-        id: Date.now().toString(),
-        scheduledDate: isoDate
-      } as HolterRecord;
-      setRecords([...records, newRecord]);
+    try {
+      if (editingId) {
+        await setDoc(doc(db, 'holter_records', editingId), { ...formData, scheduledDate: isoDate, type: 'HA' }, { merge: true });
+      } else {
+        await addDoc(collection(db, 'holter_records'), {
+          ...formData,
+          scheduledDate: isoDate,
+          type: 'HA'
+        });
+      }
+      setIsFormOpen(false);
+    } catch (error) {
+      console.error("Error saving holter record:", error);
     }
-    setIsFormOpen(false);
   };
 
   const filteredData = useMemo(() => {

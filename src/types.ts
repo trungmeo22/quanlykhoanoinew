@@ -6,6 +6,7 @@ export interface HolterRecord {
   roomOrDept: string;
   status: HolterStatus;
   scheduledDate: string; // ISO string
+  type: 'HA' | 'ECG';
 }
 
 export interface HolterDevice {

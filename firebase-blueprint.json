@@ -1,0 +1,267 @@
+{
+  "entities": {
+    "HolterRecord": {
+      "title": "HolterRecord",
+      "description": "Record of a Holter monitoring session",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string" },
+        "patientName": { "type": "string" },
+        "roomOrDept": { "type": "string" },
+        "status": { "type": "string", "enum": ["Chưa lắp", "Đang lắp", "Đã tháo", "Khác"] },
+        "scheduledDate": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "patientName", "roomOrDept", "status", "scheduledDate"]
+    },
+    "HolterDevice": {
+      "title": "HolterDevice",
+      "description": "A Holter monitoring device",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string" },
+        "name": { "type": "string" },
+        "type": { "type": "string", "enum": ["HA", "ECG"] },
+        "status": { "type": "string", "enum": ["Chưa lắp", "Đang lắp", "Đã tháo", "Khác"] },
+        "expectedEmptyTime": { "type": "string", "format": "date-time" },
+        "patientName": { "type": "string" }
+      },
+      "required": ["id", "name", "type", "status"]
+    },
+    "WeeklyTask": {
+      "title": "WeeklyTask",
+      "description": "A weekly task",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string" },
+        "title": { "type": "string" },
+        "assignee": { "type": "string" },
+        "status": { "type": "string", "enum": ["Chưa làm", "Đang làm", "Đã xong"] },
+        "deadline": { "type": "string", "format": "date" }
+      },
+      "required": ["id", "title", "assignee", "status", "deadline"]
+    },
+    "BGPatient": {
+      "title": "BGPatient",
+      "description": "Blood glucose patient",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string" },
+        "name": { "type": "string" },
+        "room": { "type": "string" },
+        "doctor": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "name", "room", "doctor"]
+    },
+    "BGRecord": {
+      "title": "BGRecord",
+      "description": "Blood glucose record",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string" },
+        "patientId": { "type": "string" },
+        "date": { "type": "string", "format": "date" },
+        "time": { "type": "string" },
+        "testResult": { "type": "number" },
+        "insulinType": { "type": "string" },
+        "dose": { "type": "number" },
+        "note": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "patientId", "date", "time"]
+    },
+    "DutyReport": {
+      "title": "DutyReport",
+      "description": "A duty report",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string" },
+        "date": { "type": "string", "format": "date" },
+        "doctor": { "type": "string" },
+        "nurses": { "type": "string" },
+        "stats": { "type": "object" },
+        "transferPatients": { "type": "array" },
+        "progressPatients": { "type": "array" },
+        "newPatients": { "type": "array" },
+        "otherIssues": { "type": "string" },
+        "signature": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "date", "doctor", "stats"]
+    },
+    "Consultation": {
+      "title": "Consultation",
+      "description": "A consultation record",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string" },
+        "patientName": { "type": "string" },
+        "age": { "type": "number" },
+        "department": { "type": "string" },
+        "doctor": { "type": "string" },
+        "diagnosis": { "type": "string" },
+        "plan": { "type": "string" },
+        "date": { "type": "string", "format": "date" },
+        "customData": { "type": "object" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "patientName", "age", "department", "doctor", "date"]
+    },
+    "DelayedTestRecord": {
+      "title": "DelayedTestRecord",
+      "description": "A delayed test record",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string" },
+        "patientName": { "type": "string" },
+        "phone": { "type": "string" },
+        "testType": { "type": "string" },
+        "returnDate": { "type": "string", "format": "date" },
+        "doctor": { "type": "string" },
+        "status": { "type": "string", "enum": ["Chưa trả", "Đã trả"] },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "patientName", "returnDate", "status", "createdAt"]
+    },
+    "DischargeRecord": {
+      "title": "DischargeRecord",
+      "description": "A discharge record",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string" },
+        "patientName": { "type": "string" },
+        "room": { "type": "string" },
+        "note": { "type": "string" },
+        "date": { "type": "string", "format": "date" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "patientName", "date", "createdAt"]
+    },
+    "DailyStatisticsReport": {
+      "title": "DailyStatisticsReport",
+      "description": "A daily statistics report",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string" },
+        "date": { "type": "string", "format": "date" },
+        "ultrasound": { "type": "number" },
+        "emg": { "type": "number" },
+        "respiratoryFunction": { "type": "number" },
+        "jointInjection": { "type": "number" }
+      },
+      "required": ["id", "date", "ultrasound", "emg", "respiratoryFunction", "jointInjection"]
+    },
+    "ProductivityTargets": {
+      "title": "ProductivityTargets",
+      "description": "Productivity targets",
+      "type": "object",
+      "properties": {
+        "ultrasound": { "type": "number" },
+        "holterHA": { "type": "number" },
+        "holterECG": { "type": "number" },
+        "emg": { "type": "number" },
+        "respiratoryFunction": { "type": "number" },
+        "jointInjection": { "type": "number" }
+      },
+      "required": ["ultrasound", "holterHA", "holterECG", "emg", "respiratoryFunction", "jointInjection"]
+    },
+    "ErrorReport": {
+      "title": "ErrorReport",
+      "description": "An error report",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string" },
+        "date": { "type": "string", "format": "date" },
+        "error_description": { "type": "string" },
+        "error_group": { "type": "string", "enum": ["Vào viện", "Hàng ngày", "Ra viện", "Khác"] },
+        "responsibility": { "type": "string", "enum": ["Bác sĩ", "Điều dưỡng", "Khác"] },
+        "created_at": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "date", "error_description", "error_group", "responsibility", "created_at"]
+    },
+    "VSPatient": {
+      "title": "VSPatient",
+      "description": "Vital signs patient",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string" },
+        "name": { "type": "string" },
+        "room": { "type": "string" },
+        "doctor": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "name", "room", "doctor"]
+    },
+    "VitalSignRecord": {
+      "title": "VitalSignRecord",
+      "description": "Vital sign record",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string" },
+        "patientId": { "type": "string" },
+        "date": { "type": "string", "format": "date" },
+        "time": { "type": "string" },
+        "bloodPressure": { "type": "string" },
+        "pulse": { "type": "number" },
+        "spO2": { "type": "number" },
+        "temperature": { "type": "number" },
+        "note": { "type": "string" }
+      },
+      "required": ["id", "patientId", "date", "time"]
+    },
+    "NewVitalSignRecord": {
+      "title": "NewVitalSignRecord",
+      "description": "New vital sign record",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string" },
+        "patientName": { "type": "string" },
+        "room": { "type": "string" },
+        "datetime": { "type": "string", "format": "date-time" },
+        "bloodPressure": { "type": "string" },
+        "pulse": { "type": "number" },
+        "temperature": { "type": "number" },
+        "spO2": { "type": "number" },
+        "note": { "type": "string" }
+      },
+      "required": ["id", "patientName", "room", "datetime"]
+    },
+    "AppSettings": {
+      "title": "AppSettings",
+      "description": "Application settings",
+      "type": "object",
+      "properties": {
+        "departments": { "type": "array" },
+        "functionFields": { "type": "object" }
+      }
+    },
+    "UserSettings": {
+      "title": "UserSettings",
+      "description": "User specific settings",
+      "type": "object",
+      "properties": {
+        "themeColor": { "type": "string" },
+        "themeMode": { "type": "string" }
+      }
+    }
+  },
+  "firestore": {
+    "/holter_records/{recordId}": { "schema": { "$ref": "HolterRecord" }, "description": "Holter records" },
+    "/holter_devices/{deviceId}": { "schema": { "$ref": "HolterDevice" }, "description": "Holter devices" },
+    "/weekly_tasks/{taskId}": { "schema": { "$ref": "WeeklyTask" }, "description": "Weekly tasks" },
+    "/duty_reports/{reportId}": { "schema": { "$ref": "DutyReport" }, "description": "Duty reports" },
+    "/daily_statistics_reports/{reportId}": { "schema": { "$ref": "DailyStatisticsReport" }, "description": "Daily statistics reports" },
+    "/productivity_targets/targets": { "schema": { "$ref": "ProductivityTargets" }, "description": "Productivity targets" },
+    "/error_reports/{reportId}": { "schema": { "$ref": "ErrorReport" }, "description": "Error reports" },
+    "/bg_patients/{patientId}": { "schema": { "$ref": "BGPatient" }, "description": "Blood glucose patients" },
+    "/bg_records/{recordId}": { "schema": { "$ref": "BGRecord" }, "description": "Blood glucose records" },
+    "/consultations/{consultationId}": { "schema": { "$ref": "Consultation" }, "description": "Consultation records" },
+    "/delayed_test_records/{recordId}": { "schema": { "$ref": "DelayedTestRecord" }, "description": "Delayed test records" },
+    "/discharge_records/{recordId}": { "schema": { "$ref": "DischargeRecord" }, "description": "Discharge records" },
+    "/vs_patients/{patientId}": { "schema": { "$ref": "VSPatient" }, "description": "Vital signs patients" },
+    "/vs_records/{recordId}": { "schema": { "$ref": "VitalSignRecord" }, "description": "Vital sign records" },
+    "/new_vs_records/{recordId}": { "schema": { "$ref": "NewVitalSignRecord" }, "description": "New vital sign records" },
+    "/app_settings/settings": { "schema": { "$ref": "AppSettings" }, "description": "Application settings" },
+    "/user_settings/{userId}": { "schema": { "$ref": "UserSettings" }, "description": "User specific settings" }
+  }
+}

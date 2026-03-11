@@ -1,6 +1,7 @@
 import React, { createContext, useContext, useState, useEffect } from 'react';
 import { DailyDutyReport, DailyStatisticsReport, ProductivityTargets } from '../types';
-import { supabase } from '../supabaseClient';
+import { db, auth } from '../firebase';
+import { collection, onSnapshot, addDoc, deleteDoc, doc, setDoc, getDocs } from 'firebase/firestore';
 
 interface ProductivityContextType {
   dutyReports: DailyDutyReport[];
@@ -29,34 +30,70 @@ export const ProductivityProvider: React.FC<{ children: React.ReactNode }> = ({ 
   const [avgTreatmentDays, setAvgTreatmentDaysState] = useState<number>(7);
 
   useEffect(() => {
-    const fetchData = async () => {
-      const { data: dutyData } = await supabase.from('duty_reports').select('report_data');
-      if (dutyData) setDutyReportsState(dutyData.map(d => d.report_data));
+    const unsubscribe = auth.onAuthStateChanged((user) => {
+      if (user) {
+        const unsubDuty = onSnapshot(collection(db, 'daily_duty_reports'), (snapshot) => {
+          setDutyReportsState(snapshot.docs.map(d => d.data() as DailyDutyReport));
+        });
 
-      const { data: statsData } = await supabase.from('stats_reports').select('stats_data');
-      if (statsData) setStatsReportsState(statsData.map(d => d.stats_data));
+        const unsubStats = onSnapshot(collection(db, 'daily_statistics_reports'), (snapshot) => {
+          setStatsReportsState(snapshot.docs.map(d => d.data() as DailyStatisticsReport));
+        });
 
-      const { data: targetsData } = await supabase.from('productivity_targets').select('targets_data').single();
-      if (targetsData) setTargetsState(targetsData.targets_data);
-    };
-    fetchData();
+        const unsubTargets = onSnapshot(doc(db, 'productivity_targets', 'targets'), (docSnap) => {
+          if (docSnap.exists()) {
+            setTargetsState(docSnap.data() as ProductivityTargets);
+          }
+        });
+
+        return () => {
+          unsubDuty();
+          unsubStats();
+          unsubTargets();
+        };
+      } else {
+        setDutyReportsState([]);
+        setStatsReportsState([]);
+      }
+    });
+
+    return () => unsubscribe();
   }, []);
 
   const setDutyReports = async (reports: DailyDutyReport[]) => {
-    setDutyReportsState(reports);
-    await supabase.from('duty_reports').delete().neq('id', '00000000-0000-0000-0000-000000000000');
-    await supabase.from('duty_reports').insert(reports.map(r => ({ report_data: r })));
+    try {
+      const snapshot = await getDocs(collection(db, 'daily_duty_reports'));
+      for (const docSnap of snapshot.docs) {
+        await deleteDoc(docSnap.ref);
+      }
+      for (const report of reports) {
+        await addDoc(collection(db, 'daily_duty_reports'), report);
+      }
+    } catch (error) {
+      console.error("Error setting duty reports:", error);
+    }
   };
 
   const setStatsReports = async (reports: DailyStatisticsReport[]) => {
-    setStatsReportsState(reports);
-    await supabase.from('stats_reports').delete().neq('id', '00000000-0000-0000-0000-000000000000');
-    await supabase.from('stats_reports').insert(reports.map(r => ({ stats_data: r })));
+    try {
+      const snapshot = await getDocs(collection(db, 'daily_statistics_reports'));
+      for (const docSnap of snapshot.docs) {
+        await deleteDoc(docSnap.ref);
+      }
+      for (const report of reports) {
+        await addDoc(collection(db, 'daily_statistics_reports'), report);
+      }
+    } catch (error) {
+      console.error("Error setting stats reports:", error);
+    }
   };
 
   const setTargets = async (newTargets: ProductivityTargets) => {
-    setTargetsState(newTargets);
-    await supabase.from('productivity_targets').upsert({ id: '00000000-0000-0000-0000-000000000000', targets_data: newTargets });
+    try {
+      await setDoc(doc(db, 'productivity_targets', 'targets'), newTargets);
+    } catch (error) {
+      console.error("Error setting targets:", error);
+    }
   };
 
   return (
