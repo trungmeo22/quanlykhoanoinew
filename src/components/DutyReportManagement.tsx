@@ -70,6 +70,7 @@ export default function DutyReportManagement({ onBack }: DutyReportManagementPro
   const [isGeneratingPDF, setIsGeneratingPDF] = useState(false);
   const pdfRef = useRef<HTMLDivElement>(null);
   const [reportToPrint, setReportToPrint] = useState<DutyReport | null>(null);
+  const [viewReportData, setViewReportData] = useState<DutyReport | null>(null);
 
   // Form State
   const [formData, setFormData] = useState<Partial<DutyReport>>({
@@ -585,6 +586,188 @@ export default function DutyReportManagement({ onBack }: DutyReportManagementPro
     </div>
   );
 
+  const renderView = () => {
+    if (!viewReportData) return null;
+    
+    return (
+      <div className="fixed inset-0 z-50 flex items-center justify-center p-0 md:p-4 bg-black/50 backdrop-blur-sm">
+        <div className="bg-white dark:bg-gray-800 w-full h-full md:h-auto md:max-h-[90vh] md:max-w-4xl md:rounded-2xl shadow-xl flex flex-col overflow-hidden animate-in fade-in zoom-in duration-200">
+          <div className="p-4 border-b border-gray-200 dark:border-gray-700 flex justify-between items-center bg-gray-50 dark:bg-gray-800/50 shrink-0">
+            <h2 className="text-xl font-bold text-gray-900 dark:text-white">
+              Chi tiết báo cáo trực
+            </h2>
+            <div className="flex items-center gap-2">
+              <button
+                onClick={() => {
+                  setFormData(viewReportData);
+                  setShowForm(true);
+                  setViewReportData(null);
+                }}
+                className="p-2 text-blue-600 hover:bg-blue-50 dark:text-blue-400 dark:hover:bg-blue-900/30 rounded-xl transition-colors"
+                title="Sửa"
+              >
+                <Edit2 className="w-5 h-5" />
+              </button>
+              <button
+                onClick={() => handleDownloadPDF(viewReportData)}
+                disabled={isGeneratingPDF}
+                className="p-2 text-emerald-600 hover:bg-emerald-50 dark:text-emerald-400 dark:hover:bg-emerald-900/30 rounded-xl transition-colors"
+                title="Tải PDF"
+              >
+                <FileDown className="w-5 h-5" />
+              </button>
+              <button 
+                onClick={() => setViewReportData(null)}
+                className="p-2 text-gray-500 hover:bg-gray-200 dark:text-gray-400 dark:hover:bg-gray-700 rounded-xl transition-colors ml-1"
+                title="Đóng"
+              >
+                <X className="w-6 h-6" />
+              </button>
+            </div>
+          </div>
+
+          <div className="p-4 md:p-8 overflow-y-auto flex-1">
+            <div className="max-w-4xl mx-auto space-y-8 text-gray-800 dark:text-gray-200">
+              <div className="text-center mb-8">
+                <div className="font-bold text-base uppercase text-gray-900 dark:text-white">BỆNH VIỆN HỮU NGHỊ ĐA KHOA NGHỆ AN-GIAI ĐOẠN 2</div>
+                <div className="font-bold text-base uppercase text-gray-900 dark:text-white">KHOA NỘI TỔNG HỢP</div>
+                <h1 className="text-center font-bold text-2xl uppercase mt-8 mb-2 text-gray-900 dark:text-white">
+                  BÁO CÁO TRỰC NGÀY {format(parseISO(viewReportData.date), 'dd/MM/yyyy')}
+                </h1>
+              </div>
+
+              {/* I. Thành phần trực */}
+              <div>
+                <h3 className="font-bold uppercase text-lg mb-3 text-gray-900 dark:text-white border-b border-gray-200 dark:border-gray-700 pb-2">I. THÀNH PHẦN TRỰC</h3>
+                <div className="pl-2 md:pl-8 space-y-2">
+                  <p><span className="font-medium mr-2">Bác sĩ:</span> {viewReportData.doctor}</p>
+                  <p><span className="font-medium mr-2">Điều dưỡng:</span> {viewReportData.nurses || '-'}</p>
+                </div>
+              </div>
+
+              {/* II. Tình hình khoa */}
+              <div>
+                <h3 className="font-bold uppercase text-lg mb-4 text-gray-900 dark:text-white border-b border-gray-200 dark:border-gray-700 pb-2">II. TÌNH HÌNH KHOA</h3>
+                <div className="pl-0 md:pl-8">
+                  <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-6 gap-3">
+                    <div className="bg-gray-50 dark:bg-gray-800/50 p-3 rounded-xl border border-gray-200 dark:border-gray-700 text-center">
+                      <div className="text-sm text-gray-500 dark:text-gray-400 mb-1">Cũ</div>
+                      <div className="font-bold text-lg text-gray-900 dark:text-white">{viewReportData.stats.old || '0'}</div>
+                    </div>
+                    <div className="bg-gray-50 dark:bg-gray-800/50 p-3 rounded-xl border border-gray-200 dark:border-gray-700 text-center">
+                      <div className="text-sm text-gray-500 dark:text-gray-400 mb-1">Vào</div>
+                      <div className="font-bold text-lg text-gray-900 dark:text-white">{viewReportData.stats.in || '0'}</div>
+                    </div>
+                    <div className="bg-gray-50 dark:bg-gray-800/50 p-3 rounded-xl border border-gray-200 dark:border-gray-700 text-center">
+                      <div className="text-sm text-gray-500 dark:text-gray-400 mb-1">Ra</div>
+                      <div className="font-bold text-lg text-gray-900 dark:text-white">{viewReportData.stats.out || '0'}</div>
+                    </div>
+                    <div className="bg-gray-50 dark:bg-gray-800/50 p-3 rounded-xl border border-gray-200 dark:border-gray-700 text-center">
+                      <div className="text-sm text-gray-500 dark:text-gray-400 mb-1">Chuyển khoa</div>
+                      <div className="font-bold text-lg text-gray-900 dark:text-white">{viewReportData.stats.transferDept || '0'}</div>
+                    </div>
+                    <div className="bg-gray-50 dark:bg-gray-800/50 p-3 rounded-xl border border-gray-200 dark:border-gray-700 text-center">
+                      <div className="text-sm text-gray-500 dark:text-gray-400 mb-1">Chuyển viện</div>
+                      <div className="font-bold text-lg text-gray-900 dark:text-white">{viewReportData.stats.transferHosp || '0'}</div>
+                    </div>
+                    <div className="bg-blue-50 dark:bg-blue-900/20 p-3 rounded-xl border border-blue-200 dark:border-blue-800 text-center">
+                      <div className="text-sm text-blue-600 dark:text-blue-400 mb-1 font-medium">Còn</div>
+                      <div className="font-bold text-lg text-blue-700 dark:text-blue-300">{viewReportData.stats.remaining || '0'}</div>
+                    </div>
+                  </div>
+                </div>
+              </div>
+
+              {/* III. Bệnh chuyển */}
+              {viewReportData.transferPatients.length > 0 && (
+                <div>
+                  <h3 className="font-bold uppercase text-lg mb-4 text-gray-900 dark:text-white border-b border-gray-200 dark:border-gray-700 pb-2">III. BỆNH CHUYỂN</h3>
+                  <div className="pl-0 md:pl-8 space-y-4">
+                    {viewReportData.transferPatients.map((p, i) => (
+                      <div key={p.id} className="bg-gray-50 dark:bg-gray-800/50 p-4 rounded-xl border border-gray-200 dark:border-gray-700">
+                        <div className="flex flex-wrap gap-x-6 gap-y-2 mb-3">
+                          <div className="font-bold uppercase text-gray-900 dark:text-white text-lg w-full sm:w-auto">{i + 1}. {p.name}</div>
+                          <div className="text-gray-600 dark:text-gray-400 flex items-center"><span className="font-medium mr-1">Tuổi:</span> {p.age}</div>
+                          <div className="text-gray-600 dark:text-gray-400 flex items-center"><span className="font-medium mr-1">Phòng:</span> {p.room}</div>
+                        </div>
+                        <div className="pl-0 sm:pl-6 space-y-2">
+                          <p><span className="font-medium text-gray-700 dark:text-gray-300">Chẩn đoán:</span> {p.diagnosis}</p>
+                          <p><span className="font-medium text-gray-700 dark:text-gray-300">Chuyển đến:</span> {p.transferTo}</p>
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              )}
+
+              {/* IV. Bệnh diễn biến */}
+              {viewReportData.progressPatients.length > 0 && (
+                <div>
+                  <h3 className="font-bold uppercase text-lg mb-4 text-gray-900 dark:text-white border-b border-gray-200 dark:border-gray-700 pb-2">IV. BỆNH DIỄN BIẾN</h3>
+                  <div className="pl-0 md:pl-8 space-y-4">
+                    {viewReportData.progressPatients.map((p, i) => (
+                      <div key={p.id} className="bg-gray-50 dark:bg-gray-800/50 p-4 rounded-xl border border-gray-200 dark:border-gray-700">
+                        <div className="flex flex-wrap gap-x-6 gap-y-2 mb-3">
+                          <div className="font-bold uppercase text-gray-900 dark:text-white text-lg w-full sm:w-auto">{i + 1}. {p.name}</div>
+                          <div className="text-gray-600 dark:text-gray-400 flex items-center"><span className="font-medium mr-1">Phòng:</span> {p.room}</div>
+                        </div>
+                        <div className="pl-0 sm:pl-6 space-y-3">
+                          {p.events.map((e) => (
+                            <div key={e.id} className="flex flex-col sm:flex-row sm:gap-3">
+                              <span className="font-bold text-blue-600 dark:text-blue-400 whitespace-nowrap">{e.time}:</span>
+                              <span className="text-gray-700 dark:text-gray-300">{e.description}</span>
+                            </div>
+                          ))}
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              )}
+
+              {/* V. Bệnh mới */}
+              {viewReportData.newPatients.length > 0 && (
+                <div>
+                  <h3 className="font-bold uppercase text-lg mb-4 text-gray-900 dark:text-white border-b border-gray-200 dark:border-gray-700 pb-2">V. BỆNH MỚI</h3>
+                  <div className="pl-0 md:pl-8 space-y-4">
+                    {viewReportData.newPatients.map((p, i) => (
+                      <div key={p.id} className="bg-gray-50 dark:bg-gray-800/50 p-4 rounded-xl border border-gray-200 dark:border-gray-700">
+                        <div className="flex flex-wrap gap-x-6 gap-y-2 mb-3">
+                          <div className="font-bold uppercase text-gray-900 dark:text-white text-lg w-full sm:w-auto">{i + 1}. {p.name}</div>
+                          <div className="text-gray-600 dark:text-gray-400 flex items-center"><span className="font-medium mr-1">Tuổi:</span> {p.age}</div>
+                          <div className="text-gray-600 dark:text-gray-400 flex items-center"><span className="font-medium mr-1">Phòng:</span> {p.room}</div>
+                        </div>
+                        <div className="pl-0 sm:pl-6">
+                          <p><span className="font-medium text-gray-700 dark:text-gray-300">Chẩn đoán:</span> {p.diagnosis}</p>
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              )}
+
+              {/* VI. Các vấn đề khác */}
+              <div>
+                <h3 className="font-bold uppercase text-lg mb-4 text-gray-900 dark:text-white border-b border-gray-200 dark:border-gray-700 pb-2">VI. CÁC VẤN ĐỀ KHÁC</h3>
+                <div className="pl-2 md:pl-8">
+                  <p className="whitespace-pre-wrap text-gray-700 dark:text-gray-300 leading-relaxed">{viewReportData.otherIssues}</p>
+                </div>
+              </div>
+
+              {/* Signatures */}
+              <div className="mt-16 flex justify-end">
+                <div className="text-center w-64">
+                  <div className="font-bold uppercase mb-20 text-gray-900 dark:text-white">BÁC SĨ TRỰC</div>
+                  <div className="font-bold text-gray-900 dark:text-white text-lg">{viewReportData.signature || viewReportData.doctor}</div>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+    );
+  };
+
   return (
     <div className="min-h-screen bg-gray-50 dark:bg-gray-900 text-gray-900 dark:text-gray-100 pb-20 md:pb-0">
       {/* Header */}
@@ -593,14 +776,22 @@ export default function DutyReportManagement({ onBack }: DutyReportManagementPro
           <div className="flex items-center justify-between h-16">
             <div className="flex items-center">
               <button 
-                onClick={onBack}
+                onClick={() => {
+                  if (viewReportData) {
+                    setViewReportData(null);
+                  } else if (showForm) {
+                    setShowForm(false);
+                  } else {
+                    onBack();
+                  }
+                }}
                 className="mr-4 p-2 rounded-full hover:bg-gray-100 dark:hover:bg-gray-700 transition-colors"
               >
                 <ArrowLeft className="w-5 h-5" />
               </button>
               <h1 className="text-xl font-bold text-gray-900 dark:text-white">Báo cáo trực</h1>
             </div>
-            {!showForm && (
+            {!showForm && !viewReportData && (
               <button
                 onClick={() => setShowForm(true)}
                 className="flex items-center justify-center px-4 py-2 bg-blue-600 text-white rounded-xl hover:bg-blue-700 transition-colors shadow-sm"
@@ -650,7 +841,8 @@ export default function DutyReportManagement({ onBack }: DutyReportManagementPro
                 {filteredRecords.map((record) => (
                   <div 
                     key={record.id} 
-                    className="bg-white dark:bg-gray-800 rounded-2xl border border-gray-100 dark:border-gray-700 shadow-sm overflow-hidden flex items-center p-4 relative"
+                    onClick={() => setViewReportData(record)}
+                    className="bg-white dark:bg-gray-800 rounded-2xl border border-gray-100 dark:border-gray-700 shadow-sm overflow-hidden flex items-center p-4 relative cursor-pointer hover:border-blue-300 dark:hover:border-blue-700 transition-colors"
                   >
                     {/* Green left border indicator */}
                     <div className="absolute left-0 top-0 bottom-0 w-1.5 bg-emerald-500"></div>
@@ -667,7 +859,10 @@ export default function DutyReportManagement({ onBack }: DutyReportManagementPro
                     
                     <div className="flex items-center gap-2 ml-4">
                       <button 
-                        onClick={() => handleDownloadPDF(record)}
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          handleDownloadPDF(record);
+                        }}
                         disabled={isGeneratingPDF}
                         className="w-10 h-10 flex items-center justify-center bg-emerald-500 hover:bg-emerald-600 text-white rounded-xl transition-colors"
                         title="Tải PDF"
@@ -675,7 +870,8 @@ export default function DutyReportManagement({ onBack }: DutyReportManagementPro
                         <FileDown className="w-5 h-5" />
                       </button>
                       <button 
-                        onClick={() => {
+                        onClick={(e) => {
+                          e.stopPropagation();
                           setFormData(record);
                           setShowForm(true);
                         }}
@@ -685,7 +881,10 @@ export default function DutyReportManagement({ onBack }: DutyReportManagementPro
                         <Edit2 className="w-5 h-5" />
                       </button>
                       <button 
-                        onClick={() => setDeleteConfirm(record.id)}
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          setDeleteConfirm(record.id);
+                        }}
                         className="w-10 h-10 flex items-center justify-center bg-red-50 hover:bg-red-100 dark:bg-red-900/30 dark:hover:bg-red-900/50 text-red-500 rounded-xl transition-colors"
                         title="Xóa"
                       >
@@ -730,6 +929,9 @@ export default function DutyReportManagement({ onBack }: DutyReportManagementPro
           </div>
         </div>
       )}
+
+      {/* View Report Modal */}
+      {renderView()}
 
       {/* Hidden PDF Template */}
       <div style={{ display: 'none' }}>

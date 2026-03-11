@@ -15,7 +15,6 @@ export default function Layout({ children, onLogout, currentView, setCurrentView
 
   const navItems = [
     { id: 'dashboard', label: 'Dashboard', icon: LayoutDashboard },
-    { id: 'hoichan', label: 'Quản lý hội chẩn', icon: Users },
     { id: 'productivity', label: 'Dashboard Năng Suất', icon: BarChart2 },
     { id: 'errors', label: 'Báo cáo lỗi hồ sơ', icon: AlertCircle },
     { id: 'settings', label: 'Cài Đặt', icon: Settings },

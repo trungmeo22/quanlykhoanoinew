@@ -1,6 +1,6 @@
 import React, { useState, useMemo } from 'react';
 import { Plus, Search, Edit2, Trash2, ChevronLeft, AlertCircle, Clock, CheckCircle2, XCircle } from 'lucide-react';
-import { format, parseISO, addHours } from 'date-fns';
+import { format, parseISO, addHours, subDays, startOfDay } from 'date-fns';
 import { useHolter } from '../context/HolterContext';
 import { HolterRecord, HolterStatus } from '../types';
 import { checkCollision } from '../utils/holterUtils';
@@ -111,11 +111,18 @@ export default function HolterECGManagement({ onBack }: { onBack: () => void }) 
 
   const filteredData = useMemo(() => {
     const query = searchQuery.toLowerCase();
-    return records.filter(r => 
-      r.patientName.toLowerCase().includes(query) ||
-      r.roomOrDept.toLowerCase().includes(query) ||
-      r.status.toLowerCase().includes(query)
-    );
+    
+    return records.filter(r => {
+      if (!query.trim()) {
+        const sevenDaysAgo = startOfDay(subDays(new Date(), 7));
+        const recordDate = startOfDay(parseISO(r.scheduledDate));
+        return recordDate >= sevenDaysAgo;
+      }
+      
+      return r.patientName.toLowerCase().includes(query) ||
+             r.roomOrDept.toLowerCase().includes(query) ||
+             r.status.toLowerCase().includes(query);
+    });
   }, [records, searchQuery]);
 
   const groupedData = useMemo(() => {

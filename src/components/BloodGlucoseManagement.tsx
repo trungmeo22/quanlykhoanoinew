@@ -114,7 +114,7 @@ export default function BloodGlucoseManagement({ onBack }: BloodGlucoseManagemen
           >
             <ArrowLeft className="w-6 h-6 text-gray-600 dark:text-gray-300" />
           </button>
-          <h1 className="text-2xl font-bold text-gray-900 dark:text-white">Báo đường huyết</h1>
+          <h1 className="text-2xl font-bold text-gray-900 dark:text-white -ml-[14px] pl-0">Báo đường huyết</h1>
         </div>
         <button
           onClick={() => setShowAddForm(true)}
@@ -193,7 +193,7 @@ export default function BloodGlucoseManagement({ onBack }: BloodGlucoseManagemen
           placeholder="Tìm kiếm bệnh nhân, phòng, bác sĩ..."
           value={searchTerm}
           onChange={(e) => setSearchTerm(e.target.value)}
-          className="w-full pl-12 pr-4 py-3 rounded-2xl border border-gray-200 dark:border-gray-700 bg-white dark:bg-gray-800 text-gray-900 dark:text-white focus:ring-2 focus:ring-blue-500 outline-none transition-all shadow-sm"
+          className="w-full pl-12 pr-4 py-[5px] rounded-2xl border border-gray-200 dark:border-gray-700 bg-white dark:bg-gray-800 text-gray-900 dark:text-white focus:ring-2 focus:ring-blue-500 outline-none transition-all shadow-sm"
         />
       </div>
 
@@ -263,7 +263,7 @@ export default function BloodGlucoseManagement({ onBack }: BloodGlucoseManagemen
               <div 
                 key={patient.id} 
                 onClick={() => setSelectedPatient(patient)}
-                className="bg-white dark:bg-gray-800 p-4 rounded-2xl shadow-sm border border-gray-100 dark:border-gray-700 active:scale-[0.98] transition-transform cursor-pointer"
+                className="bg-white dark:bg-gray-800 px-4 rounded-2xl shadow-sm border border-gray-100 dark:border-gray-700 active:scale-[0.98] transition-transform cursor-pointer py-[5px] -mt-[10px]"
               >
                 <div className="flex justify-between items-start mb-3">
                   <div>
@@ -274,9 +274,9 @@ export default function BloodGlucoseManagement({ onBack }: BloodGlucoseManagemen
                       <span>{patient.doctor}</span>
                     </div>
                   </div>
-                  <ChevronRight className="w-5 h-5 text-gray-400" />
+                  <ChevronRight className="w-5 h-5 text-gray-400 py-0 ml-0 my-[15px]" />
                 </div>
-                <div className="flex justify-end gap-2 pt-3 border-t border-gray-100 dark:border-gray-700">
+                <div className="flex justify-end gap-2 border-t border-gray-100 dark:border-gray-700 pt-[5px]">
                   <button 
                     onClick={(e) => handleEdit(patient, e)}
                     className="px-4 py-2 text-sm font-medium text-blue-600 bg-blue-50 dark:text-blue-400 dark:bg-blue-900/30 rounded-xl transition-colors flex items-center"

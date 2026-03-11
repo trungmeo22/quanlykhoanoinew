@@ -120,19 +120,17 @@ export default function DischargeManagement({ onBack }: DischargeManagementProps
     }
   };
 
-  // Filter records: last 5 days and matching search term
-  const fiveDaysAgo = startOfDay(subDays(new Date(), 5));
-  
+  // Filter records: last 7 days if no search, otherwise search all
   const filteredRecords = records.filter(record => {
-    const recordDate = startOfDay(parseISO(record.date));
-    const isRecent = isAfter(recordDate, fiveDaysAgo) || recordDate.getTime() === fiveDaysAgo.getTime();
+    if (!searchTerm.trim()) {
+      const sevenDaysAgo = startOfDay(subDays(new Date(), 7));
+      const recordDate = startOfDay(parseISO(record.date));
+      return isAfter(recordDate, sevenDaysAgo) || recordDate.getTime() === sevenDaysAgo.getTime();
+    }
     
-    const matchesSearch = 
-      record.patientName.toLowerCase().includes(searchTerm.toLowerCase()) ||
+    return record.patientName.toLowerCase().includes(searchTerm.toLowerCase()) ||
       record.room.toLowerCase().includes(searchTerm.toLowerCase()) ||
       record.note.toLowerCase().includes(searchTerm.toLowerCase());
-
-    return isRecent && matchesSearch;
   });
 
   // Group by date
@@ -212,15 +210,15 @@ export default function DischargeManagement({ onBack }: DischargeManagementProps
                   <div className="bg-gray-50 dark:bg-gray-900/50 px-4 md:px-6 py-3 border-b border-gray-100 dark:border-gray-700 rounded-t-xl md:rounded-none">
                     <h2 className="text-sm font-bold text-gray-900 dark:text-white flex items-center">
                       <CalendarIcon className="w-4 h-4 mr-2 text-blue-500" />
-                      Ngày {format(parseISO(d), 'dd/MM/yyyy')}
+                      Ngày {format(parseISO(d), 'dd/MM/yyyy')} ({groupedRecords[d].length})
                     </h2>
                   </div>
                   
                   {/* Mobile View (Cards) */}
                   <div className="block md:hidden px-4 py-4 space-y-4">
                     {groupedRecords[d].map((record) => (
-                      <div key={record.id} className="bg-white dark:bg-gray-800 rounded-xl border border-gray-200 dark:border-gray-700 shadow-sm p-4">
-                        <div className="flex justify-between items-start mb-2">
+                      <div key={record.id} className="bg-white dark:bg-gray-800 rounded-xl border border-gray-200 dark:border-gray-700 shadow-sm p-4 min-h-[110px] pt-[16px] -mt-[12px]">
+                        <div className="flex justify-between items-start mb-[8px] -mt-[10px]">
                           <div>
                             <h3 className="text-lg font-bold text-gray-900 dark:text-white">{record.patientName}</h3>
                             <span className="inline-block mt-1 px-2 py-1 bg-blue-50 dark:bg-blue-900/30 text-blue-600 dark:text-blue-400 text-xs font-medium rounded-md">
@@ -247,7 +245,7 @@ export default function DischargeManagement({ onBack }: DischargeManagementProps
                         </div>
                         {record.note && (
                           <div className="mt-3 pt-3 border-t border-gray-100 dark:border-gray-700">
-                            <p className="text-sm text-gray-600 dark:text-gray-300">
+                            <p className="text-sm text-gray-600 dark:text-gray-300 -mt-[14px]">
                               <span className="font-medium text-gray-500 dark:text-gray-400">Chú thích: </span>
                               {record.note}
                             </p>

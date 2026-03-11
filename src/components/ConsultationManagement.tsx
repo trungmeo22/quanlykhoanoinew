@@ -119,10 +119,10 @@ export default function ConsultationManagement({ onBack }: { onBack: () => void 
   const filteredData = useMemo(() => {
     let result = consultations;
 
-    // If no search query, show only last 5 days
     if (!searchQuery.trim()) {
-      const fiveDaysAgo = startOfDay(subDays(new Date(), 5));
-      result = result.filter(c => parseISO(c.date) >= fiveDaysAgo);
+      // Show only last 7 days when not searching
+      const sevenDaysAgo = startOfDay(subDays(new Date(), 7));
+      result = result.filter(c => parseISO(c.date) >= sevenDaysAgo);
     } else {
       const query = searchQuery.toLowerCase();
       result = result.filter(c => 

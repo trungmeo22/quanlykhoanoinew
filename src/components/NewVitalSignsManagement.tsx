@@ -1,6 +1,6 @@
 import React, { useState, useEffect } from 'react';
 import { Plus, Search, Edit2, Trash2, Activity, ArrowLeft, Calendar as CalendarIcon } from 'lucide-react';
-import { format, parseISO } from 'date-fns';
+import { format, parseISO, subDays, startOfDay } from 'date-fns';
 import { collection, onSnapshot, doc, setDoc, deleteDoc, query, orderBy } from 'firebase/firestore';
 import { db, auth } from '../firebase';
 
@@ -61,10 +61,16 @@ export default function NewVitalSignsManagement({ onBack }: NewVitalSignsManagem
     return () => unsubscribe();
   }, []);
 
-  const filteredRecords = records.filter(r => 
-    r.patientName.toLowerCase().includes(searchTerm.toLowerCase()) ||
-    r.room.toLowerCase().includes(searchTerm.toLowerCase())
-  );
+  const filteredRecords = records.filter(r => {
+    if (!searchTerm.trim()) {
+      const recordDate = startOfDay(parseISO(r.datetime));
+      const sevenDaysAgo = startOfDay(subDays(new Date(), 7));
+      return recordDate >= sevenDaysAgo;
+    }
+    
+    return r.patientName.toLowerCase().includes(searchTerm.toLowerCase()) ||
+           r.room.toLowerCase().includes(searchTerm.toLowerCase());
+  });
 
   // Group by date for timeline view
   const groupedRecords = filteredRecords.reduce((acc, record) => {
@@ -192,7 +198,7 @@ export default function NewVitalSignsManagement({ onBack }: NewVitalSignsManagem
       </div>
 
       <div className="bg-white dark:bg-gray-800 rounded-2xl shadow-sm border border-gray-100 dark:border-gray-700 overflow-hidden">
-        <div className="p-4 border-b border-gray-100 dark:border-gray-700">
+        <div className="p-4 border-b border-gray-100 dark:border-gray-700 h-[50px] pt-[13px]">
           <div className="relative max-w-md">
             <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-5 h-5 text-gray-400" />
             <input
@@ -200,7 +206,7 @@ export default function NewVitalSignsManagement({ onBack }: NewVitalSignsManagem
               placeholder="Tìm kiếm bệnh nhân, phòng..."
               value={searchTerm}
               onChange={(e) => setSearchTerm(e.target.value)}
-              className="w-full pl-10 pr-4 py-2 rounded-xl border border-gray-200 dark:border-gray-600 bg-gray-50 dark:bg-gray-700 text-gray-900 dark:text-white focus:ring-2 focus:ring-blue-500 outline-none transition-all"
+              className="w-full pl-10 pr-4 py-2 rounded-xl border border-gray-200 dark:border-gray-600 bg-gray-50 dark:bg-gray-700 text-gray-900 dark:text-white focus:ring-2 focus:ring-blue-500 outline-none transition-all h-[30px] ml-0 -mt-[8px] pt-[8px]"
             />
           </div>
         </div>
@@ -217,7 +223,7 @@ export default function NewVitalSignsManagement({ onBack }: NewVitalSignsManagem
               <div key={d} className="md:border-b md:border-gray-100 md:dark:border-gray-700 md:last:border-0">
                 
                 {/* Mobile Date Header */}
-                <div className="block md:hidden mb-4 px-4 pt-4">
+                <div className="block md:hidden mb-4 px-4 pt-[3px] pb-[3px]">
                   <span className="inline-block px-3 py-1.5 bg-purple-50 dark:bg-purple-900/30 text-purple-600 dark:text-purple-400 text-sm font-bold rounded-md uppercase tracking-wide">
                     Ngày {format(parseISO(d), 'dd/MM/yyyy')}
                   </span>
@@ -232,7 +238,7 @@ export default function NewVitalSignsManagement({ onBack }: NewVitalSignsManagem
                 </div>
                 
                 {/* Mobile View (Cards) */}
-                <div className="block md:hidden px-4 space-y-4">
+                <div className="block md:hidden px-4 space-y-4 -mt-[15px] pt-0">
                   {groupedRecords[d].map((record) => {
                     const time = format(parseISO(record.datetime), 'HH:mm');
                     return (
@@ -240,9 +246,9 @@ export default function NewVitalSignsManagement({ onBack }: NewVitalSignsManagem
                         {/* Left purple border */}
                         <div className="w-1.5 bg-purple-500 rounded-l-xl flex-shrink-0"></div>
                         
-                        <div className="p-4 flex-1">
+                        <div className="p-4 flex-1 pt-[10px] h-[185.688px]">
                           {/* Header: Time | Room & Actions */}
-                          <div className="flex justify-between items-center mb-4">
+                          <div className="flex justify-between items-center mb-0 ml-0 -mt-[10px] text-[11px] leading-[19px]">
                             <div className="flex items-center">
                               <span className="text-2xl font-bold text-gray-900 dark:text-white">{time}</span>
                               <div className="w-px h-6 bg-gray-300 dark:bg-gray-600 mx-3"></div>
@@ -266,7 +272,7 @@ export default function NewVitalSignsManagement({ onBack }: NewVitalSignsManagem
 
                           {/* Patient Name */}
                           <div className="mb-4">
-                            <span className="text-xl font-bold text-gray-800 dark:text-gray-100">
+                            <span className="text-[18px] font-bold text-gray-800 dark:text-gray-100">
                               {record.patientName}
                             </span>
                           </div>
@@ -296,7 +302,7 @@ export default function NewVitalSignsManagement({ onBack }: NewVitalSignsManagem
                           </div>
 
                           {/* Note */}
-                          <div className="border border-red-100 dark:border-red-900/30 rounded-md p-2.5 bg-white dark:bg-gray-800">
+                          <div className="border border-red-100 dark:border-red-900/30 rounded-md p-2.5 bg-white dark:bg-gray-800 text-[12px]">
                             <span className="text-sm italic text-gray-500 dark:text-gray-400">
                               Chú thích: {record.note || 'Không có'}
                             </span>
