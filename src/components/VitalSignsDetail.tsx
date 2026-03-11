@@ -191,7 +191,7 @@ export default function VitalSignsDetail({ patient, onBack }: VitalSignsDetailPr
           className="flex items-center justify-center px-4 py-2 bg-blue-600 text-white rounded-xl hover:bg-blue-700 transition-colors shadow-sm"
         >
           <Plus className="w-5 h-5 mr-2" />
-          Add New Vital Signs
+          Thêm lượt đo DHST mới
         </button>
       </div>
 
@@ -350,34 +350,26 @@ export default function VitalSignsDetail({ patient, onBack }: VitalSignsDetailPr
               {/* Mobile View (Compact Table) */}
               <div className="block md:hidden p-2">
                 <div className="overflow-hidden rounded-xl border border-gray-200 dark:border-gray-700 bg-white dark:bg-gray-800 shadow-sm">
-                  <table className="w-full text-[11px] sm:text-xs text-left">
+                  <table className="w-full text-xs sm:text-sm text-left">
                     <thead className="bg-gray-50 dark:bg-gray-900/50 text-gray-600 dark:text-gray-300 border-b border-gray-200 dark:border-gray-700">
                       <tr>
-                        <th className="px-1.5 py-2 font-semibold w-16">Giờ</th>
-                        <th className="px-1 py-2 font-semibold text-center">HA</th>
-                        <th className="px-1 py-2 font-semibold text-center">Mạch</th>
-                        <th className="px-1 py-2 font-semibold text-center">SpO2</th>
-                        <th className="px-1 py-2 font-semibold text-center">Nhiệt</th>
-                        <th className="px-1.5 py-2 font-semibold text-right w-[72px]"></th>
+                        <th className="px-2 py-2.5 font-semibold w-14">Giờ</th>
+                        <th className="px-1 py-2.5 font-semibold text-center">HA</th>
+                        <th className="px-1 py-2.5 font-semibold text-center">Mạch</th>
+                        <th className="px-1 py-2.5 font-semibold text-center">SpO2</th>
+                        <th className="px-1 py-2.5 font-semibold text-center">Nhiệt</th>
+                        <th className="px-2 py-2.5 font-semibold text-right w-[72px]"></th>
                       </tr>
                     </thead>
-                    <tbody className="divide-y divide-gray-100 dark:divide-gray-700">
                       {groupedRecords[d].map((record) => (
-                        <React.Fragment key={record.id}>
+                        <tbody key={record.id} className="border-b border-gray-100 dark:border-gray-700 last:border-0">
                           <tr className="hover:bg-gray-50 dark:hover:bg-gray-700/50 transition-colors">
-                            <td className="px-1.5 py-2">
-                              <div className="font-bold text-blue-600 dark:text-blue-400">{record.time}</div>
-                              {record.note && (
-                                <div className="text-[10px] text-gray-500 dark:text-gray-400 font-normal mt-0.5 leading-tight break-words max-w-[70px]">
-                                  {record.note}
-                                </div>
-                              )}
-                            </td>
-                            <td className="px-1 py-2 text-center font-medium text-gray-900 dark:text-white">{record.bloodPressure || '-'}</td>
-                            <td className="px-1 py-2 text-center font-medium text-gray-900 dark:text-white">{record.pulse || '-'}</td>
-                            <td className="px-1 py-2 text-center font-medium text-gray-900 dark:text-white">{record.spO2 || '-'}</td>
-                            <td className="px-1 py-2 text-center font-medium text-gray-900 dark:text-white">{record.temperature || '-'}</td>
-                            <td className="px-1.5 py-2 text-right">
+                            <td className="px-2 py-2.5 font-bold text-blue-600 dark:text-blue-400 text-sm">{record.time}</td>
+                            <td className="px-1 py-2.5 text-center font-medium text-gray-900 dark:text-white text-sm">{record.bloodPressure || '-'}</td>
+                            <td className="px-1 py-2.5 text-center font-medium text-gray-900 dark:text-white text-sm">{record.pulse || '-'}</td>
+                            <td className="px-1 py-2.5 text-center font-medium text-gray-900 dark:text-white text-sm">{record.spO2 || '-'}</td>
+                            <td className="px-1 py-2.5 text-center font-medium text-gray-900 dark:text-white text-sm">{record.temperature || '-'}</td>
+                            <td className="px-2 py-2.5 text-right">
                               <div className="flex items-center justify-end gap-1.5">
                                 <button 
                                   onClick={() => handleEditClick(record)}
@@ -394,9 +386,15 @@ export default function VitalSignsDetail({ patient, onBack }: VitalSignsDetailPr
                               </div>
                             </td>
                           </tr>
-                        </React.Fragment>
+                          {record.note && (
+                            <tr className="bg-gray-50/50 dark:bg-gray-800/30">
+                              <td colSpan={6} className="px-2 py-2 text-xs text-gray-600 dark:text-gray-400 border-t-0">
+                                <span className="font-medium text-gray-700 dark:text-gray-300">Chú thích:</span> {record.note}
+                              </td>
+                            </tr>
+                          )}
+                        </tbody>
                       ))}
-                    </tbody>
                   </table>
                 </div>
               </div>
