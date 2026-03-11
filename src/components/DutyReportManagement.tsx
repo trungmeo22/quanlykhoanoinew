@@ -748,7 +748,7 @@ export default function DutyReportManagement({ onBack }: DutyReportManagementPro
             {!showForm && !viewReportData && (
               <button
                 onClick={() => setShowForm(true)}
-                className="flex items-center justify-center px-4 py-2 bg-primary-600 text-white rounded-xl hover:bg-primary-700 transition-colors shadow-sm"
+                className="flex items-center justify-center px-4 py-2 bg-primary-600 text-white rounded-xl hover:bg-primary-700 transition-colors shadow-sm h-[45px]"
               >
                 <Plus className="w-5 h-5 md:mr-2" />
                 <span className="hidden md:inline">Thêm báo cáo</span>
