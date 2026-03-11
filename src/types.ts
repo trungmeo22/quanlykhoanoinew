@@ -106,6 +106,7 @@ export interface ProductivityTargets {
   respiratoryFunction: number;
   jointInjection: number;
   bedTarget: number;
+  avgTreatmentDays?: number;
 }
 
 export interface ErrorReport {

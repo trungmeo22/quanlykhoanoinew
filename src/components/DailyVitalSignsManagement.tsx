@@ -429,17 +429,17 @@ export default function DailyVitalSignsManagement({ onBack }: DailyVitalSignsMan
                             <Clock className="w-3 h-3 mr-1" />
                             <span className="text-xs font-bold">{time}</span>
                           </div>
-                          <div className="flex items-center gap-3">
+                          <div className="flex items-center gap-3 text-[16px]">
                             <button 
                               onClick={() => handleEditSession(date, time, sessionRecords)}
-                              className="text-[10px] font-bold text-primary-600 hover:underline flex items-center"
+                              className="h-[15px] text-left leading-[16px] text-[15px] pl-0 ml-0 font-bold text-primary-600 hover:underline flex items-center"
                             >
                               <Edit2 className="w-2.5 h-2.5 mr-1" />
                               Sửa
                             </button>
                             <button 
                               onClick={() => handleDeleteSession(sessionRecords)}
-                              className="text-[10px] font-bold text-red-600 hover:underline flex items-center"
+                              className="text-[14px] font-bold text-red-600 hover:underline flex items-center"
                             >
                               <Trash2 className="w-2.5 h-2.5 mr-1" />
                               Xoá lượt
@@ -454,7 +454,7 @@ export default function DailyVitalSignsManagement({ onBack }: DailyVitalSignsMan
                                   <span className="text-sm font-bold text-gray-900 dark:text-white truncate">
                                     {record.patientName}
                                   </span>
-                                  <span className="text-[11px] font-medium text-primary-600 dark:text-primary-400 bg-primary-50 dark:bg-primary-900/30 px-1 rounded">
+                                  <span className="text-[12px] font-medium text-primary-600 dark:text-primary-400 bg-primary-50 dark:bg-primary-900/30 px-1 rounded">
                                     {record.room}
                                   </span>
                                 </div>
@@ -476,7 +476,7 @@ export default function DailyVitalSignsManagement({ onBack }: DailyVitalSignsMan
                               <div className="flex items-center gap-0.5 opacity-0 group-hover:opacity-100 transition-opacity">
                                 <button 
                                   onClick={() => handleDeleteRecord(record.id)}
-                                  className="p-1.5 text-gray-400 hover:text-red-500"
+                                  className="h-[30px] p-1.5 text-gray-400 hover:text-red-500"
                                 >
                                   <Trash2 className="w-3.5 h-3.5" />
                                 </button>

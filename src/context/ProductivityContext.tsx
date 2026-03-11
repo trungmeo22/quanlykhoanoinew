@@ -12,7 +12,7 @@ interface ProductivityContextType {
   targets: ProductivityTargets;
   setTargets: (targets: ProductivityTargets) => void;
   avgTreatmentDays: number;
-  setAvgTreatmentDays: (days: number) => void;
+  setAvgTreatmentDays: (days: number) => Promise<void>;
 }
 
 const ProductivityContext = createContext<ProductivityContextType | undefined>(undefined);
@@ -70,7 +70,11 @@ export const ProductivityProvider: React.FC<{ children: React.ReactNode }> = ({ 
 
     const unsubTargets = onSnapshot(doc(db, 'productivity_targets', 'targets'), (docSnap) => {
       if (docSnap.exists()) {
-        setTargetsState(docSnap.data() as ProductivityTargets);
+        const data = docSnap.data() as ProductivityTargets;
+        setTargetsState(data);
+        if (data.avgTreatmentDays !== undefined) {
+          setAvgTreatmentDaysState(data.avgTreatmentDays);
+        }
       }
     });
 
@@ -107,9 +111,18 @@ export const ProductivityProvider: React.FC<{ children: React.ReactNode }> = ({ 
 
   const setTargets = async (newTargets: ProductivityTargets) => {
     try {
-      await setDoc(doc(db, 'productivity_targets', 'targets'), newTargets);
+      await setDoc(doc(db, 'productivity_targets', 'targets'), { ...newTargets, avgTreatmentDays }, { merge: true });
     } catch (error) {
       console.error("Error setting targets:", error);
+    }
+  };
+
+  const setAvgTreatmentDays = async (days: number) => {
+    try {
+      await setDoc(doc(db, 'productivity_targets', 'targets'), { ...targets, avgTreatmentDays: days }, { merge: true });
+      setAvgTreatmentDaysState(days);
+    } catch (error) {
+      console.error("Error setting avg treatment days:", error);
     }
   };
 
@@ -123,7 +136,7 @@ export const ProductivityProvider: React.FC<{ children: React.ReactNode }> = ({ 
       targets, 
       setTargets, 
       avgTreatmentDays, 
-      setAvgTreatmentDays: setAvgTreatmentDaysState 
+      setAvgTreatmentDays 
     }}>
       {children}
     </ProductivityContext.Provider>
