@@ -8,17 +8,67 @@ export default function HolterTracking() {
   const { haRecords, ecgRecords } = useHolter();
 
   const calculateStats = (records: HolterRecord[], totalMachines: number) => {
-    const dangDeoRecords = records.filter(r => r.status === 'Đang lắp');
-    const dangDeo = dangDeoRecords.length;
+    const relevantRecords = records.filter(r => r.status === 'Đang lắp' || r.status === 'Chưa lắp');
+    const dangDeo = records.filter(r => r.status === 'Đang lắp').length;
     const dangCho = records.filter(r => r.status === 'Chưa lắp').length;
-    const mayTrong = Math.max(0, totalMachines - dangDeo);
+    
+    // Current machines free right now
+    const now = new Date();
+    const currentOverlapping = relevantRecords.filter(r => {
+      const start = parseISO(r.scheduledDate);
+      const end = addHours(start, 24);
+      return now >= start && now < end;
+    });
+    const mayTrong = Math.max(0, totalMachines - currentOverlapping.length);
 
+    // Find earliest available 24h slot
     let khiNaoTrong = 'Sẵn sàng';
-    if (dangDeo >= totalMachines) {
-      const finishTimes = dangDeoRecords.map(r => addHours(parseISO(r.scheduledDate), 24));
-      finishTimes.sort((a, b) => a.getTime() - b.getTime());
-      if (finishTimes.length > 0) {
-        khiNaoTrong = format(finishTimes[0], 'HH:mm dd/MM/yyyy');
+    
+    // Function to check if a start time S is valid for a 24h window
+    const isValidSlot = (S: Date) => {
+      const E = addHours(S, 24);
+      
+      // Check all points in [S, E] where the number of concurrent sessions changes
+      // These points are the start and end times of all relevant records
+      const checkPoints = new Set<number>();
+      checkPoints.add(S.getTime());
+      checkPoints.add(E.getTime());
+      
+      relevantRecords.forEach(r => {
+        const rStart = parseISO(r.scheduledDate).getTime();
+        const rEnd = addHours(parseISO(r.scheduledDate), 24).getTime();
+        if (rStart > S.getTime() && rStart < E.getTime()) checkPoints.add(rStart);
+        if (rEnd > S.getTime() && rEnd < E.getTime()) checkPoints.add(rEnd);
+      });
+
+      for (const timeMs of Array.from(checkPoints)) {
+        const t = new Date(timeMs);
+        // Count how many records are active at time t
+        // Use a small epsilon for end times to handle back-to-back
+        const activeCount = relevantRecords.filter(r => {
+          const start = parseISO(r.scheduledDate);
+          const end = addHours(start, 24);
+          // At the exact end time, the machine is considered free
+          return t >= start && t < end;
+        }).length;
+        
+        if (activeCount >= totalMachines) return false;
+      }
+      return true;
+    };
+
+    if (!isValidSlot(now)) {
+      // Potential start times are the end times of existing records
+      const potentialStarts = relevantRecords
+        .map(r => addHours(parseISO(r.scheduledDate), 24))
+        .filter(t => t >= now)
+        .sort((a, b) => a.getTime() - b.getTime());
+
+      for (const S of potentialStarts) {
+        if (isValidSlot(S)) {
+          khiNaoTrong = format(S, 'HH:mm dd/MM/yyyy');
+          break;
+        }
       }
     }
 

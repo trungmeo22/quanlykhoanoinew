@@ -121,16 +121,17 @@ export default function DutyReportManagement({ onBack }: DutyReportManagementPro
     setIsGeneratingPDF(true);
     
     const element = pdfRef.current;
-    element.style.display = 'block';
     
     const opt = {
-      margin:       0,
+      margin:       [15, 15, 15, 15] as [number, number, number, number],
       filename:     `Bao_Cao_Truc_${format(parseISO(reportToPrint.date), 'dd_MM_yyyy')}.pdf`,
       image:        { type: 'jpeg' as const, quality: 0.98 },
       html2canvas:  { 
         scale: 2, 
         useCORS: true,
         logging: false,
+        letterRendering: true,
+        scrollY: 0,
         onclone: (clonedDoc: Document) => {
           const styles = clonedDoc.querySelectorAll('style, link[rel="stylesheet"]');
           styles.forEach(style => {
@@ -140,7 +141,8 @@ export default function DutyReportManagement({ onBack }: DutyReportManagementPro
           });
         }
       },
-      jsPDF:        { unit: 'mm', format: 'a4', orientation: 'portrait' as const }
+      jsPDF:        { unit: 'mm', format: 'a4', orientation: 'portrait' as const },
+      pagebreak:    { mode: ['css', 'legacy'] }
     };
 
     try {
@@ -149,7 +151,6 @@ export default function DutyReportManagement({ onBack }: DutyReportManagementPro
       console.error('Error generating PDF:', error);
       alert('Có lỗi xảy ra khi tạo PDF');
     } finally {
-      element.style.display = 'none';
       setIsGeneratingPDF(false);
       setReportToPrint(null);
     }
@@ -159,9 +160,12 @@ export default function DutyReportManagement({ onBack }: DutyReportManagementPro
   const threeDaysAgo = subDays(new Date(), 3);
   
   const filteredRecords = reports.filter(record => {
+    const formattedDate = format(parseISO(record.date), 'dd/MM/yyyy');
     const matchesSearch = 
       record.doctor.toLowerCase().includes(searchTerm.toLowerCase()) ||
-      record.nurses.toLowerCase().includes(searchTerm.toLowerCase());
+      record.nurses.toLowerCase().includes(searchTerm.toLowerCase()) ||
+      formattedDate.includes(searchTerm) ||
+      record.date.includes(searchTerm);
 
     if (searchTerm) return matchesSearch;
     
@@ -884,11 +888,13 @@ export default function DutyReportManagement({ onBack }: DutyReportManagementPro
       {renderView()}
 
       {/* Hidden PDF Template */}
-      <div style={{ display: 'none' }}>
-        <div ref={pdfRef} className="pdf-content" style={{ width: '210mm', minHeight: 'auto', fontFamily: '"Times New Roman", Times, serif', backgroundColor: '#ffffff', color: '#000000', padding: '20mm', boxSizing: 'border-box' }}>
+      <div style={{ visibility: 'hidden', position: 'absolute', left: '-9999px', top: '0' }}>
+        <div ref={pdfRef} className="pdf-content" style={{ width: '170mm', minHeight: 'auto', fontFamily: '"Times New Roman", Times, serif', backgroundColor: '#ffffff', color: '#000000', padding: '0 0 20mm 0', boxSizing: 'border-box' }}>
           <style>{`
             .pdf-content {
               box-sizing: border-box !important;
+              width: 100% !important;
+              display: block !important;
             }
             .pdf-content * {
               box-sizing: border-box !important;
@@ -899,22 +905,54 @@ export default function DutyReportManagement({ onBack }: DutyReportManagementPro
               text-shadow: none !important;
               font-family: "Times New Roman", Times, serif !important;
             }
-            .pdf-content .bg-white { background-color: #ffffff !important; }
+            .pdf-content .report-section {
+              page-break-inside: auto !important;
+              display: block !important;
+              width: 100% !important;
+              margin-bottom: 20px !important;
+            }
+            .pdf-content .report-section > .font-bold.uppercase {
+              page-break-after: avoid !important;
+              display: block !important;
+            }
+            .pdf-content h1, .pdf-content h3, .pdf-content .font-bold.uppercase {
+              page-break-after: avoid !important;
+            }
             .pdf-content table {
+              page-break-inside: auto !important;
               width: 100% !important;
               border-collapse: collapse !important;
               table-layout: fixed !important;
-              margin-bottom: 10px !important;
+              margin-bottom: 15px !important;
             }
+            .pdf-content tr {
+              page-break-inside: avoid !important;
+            }
+            .pdf-content .patient-item {
+              page-break-inside: avoid !important;
+            }
+            .pdf-content .signature-section {
+              page-break-inside: avoid !important;
+              margin-top: 60px !important;
+              padding-bottom: 40px !important;
+              text-align: center !important;
+              width: 100% !important;
+              display: block !important;
+            }
+            .pdf-content .bg-white { background-color: #ffffff !important; }
             .pdf-content th, .pdf-content td {
               border: 1px solid #000000 !important;
-              padding: 4px !important;
+              padding: 6px 4px !important;
               text-align: left !important;
-              vertical-align: top !important;
-              font-size: 14px !important;
+              vertical-align: middle !important;
+              font-size: 13px !important;
+              word-wrap: break-word !important;
+              overflow-wrap: break-word !important;
             }
             .pdf-content th {
-              font-weight: normal !important;
+              font-weight: bold !important;
+              background-color: #f2f2f2 !important;
+              text-align: center !important;
             }
             .pdf-content .text-center { text-align: center !important; }
             .pdf-content .font-bold { font-weight: bold !important; }
@@ -950,7 +988,7 @@ export default function DutyReportManagement({ onBack }: DutyReportManagementPro
 
               <div className="space-y-2 text-[14px] leading-relaxed">
                 {/* I */}
-                <div>
+                <div className="report-section">
                   <div className="font-bold uppercase">I. THÀNH PHẦN TRỰC</div>
                   <div className="pl-8">
                     <div>Bác sĩ: <span className="ml-2">{reportToPrint.doctor}</span></div>
@@ -959,9 +997,17 @@ export default function DutyReportManagement({ onBack }: DutyReportManagementPro
                 </div>
 
                 {/* II */}
-                <div>
+                <div className="report-section">
                   <div className="font-bold uppercase mb-4">II. TÌNH HÌNH KHOA</div>
                   <table>
+                    <colgroup>
+                      <col style={{ width: '16.6%' }} />
+                      <col style={{ width: '16.6%' }} />
+                      <col style={{ width: '16.6%' }} />
+                      <col style={{ width: '16.6%' }} />
+                      <col style={{ width: '16.6%' }} />
+                      <col style={{ width: '16.6%' }} />
+                    </colgroup>
                     <thead>
                       <tr>
                         <th>Cũ</th>
@@ -974,12 +1020,12 @@ export default function DutyReportManagement({ onBack }: DutyReportManagementPro
                     </thead>
                     <tbody>
                       <tr>
-                        <td>{reportToPrint.stats.old}</td>
-                        <td>{reportToPrint.stats.in}</td>
-                        <td>{reportToPrint.stats.out}</td>
-                        <td>{reportToPrint.stats.transferDept}</td>
-                        <td>{reportToPrint.stats.transferHosp}</td>
-                        <td>{reportToPrint.stats.remaining}</td>
+                        <td className="text-center">{reportToPrint.stats.old}</td>
+                        <td className="text-center">{reportToPrint.stats.in}</td>
+                        <td className="text-center">{reportToPrint.stats.out}</td>
+                        <td className="text-center">{reportToPrint.stats.transferDept}</td>
+                        <td className="text-center">{reportToPrint.stats.transferHosp}</td>
+                        <td className="text-center">{reportToPrint.stats.remaining}</td>
                       </tr>
                     </tbody>
                   </table>
@@ -987,77 +1033,128 @@ export default function DutyReportManagement({ onBack }: DutyReportManagementPro
 
                 {/* III */}
                 {reportToPrint.transferPatients.length > 0 && (
-                  <div>
-                    <div className="font-bold uppercase">III. BỆNH CHUYỂN</div>
-                    <div className="pl-4">
-                      {reportToPrint.transferPatients.map((p, i) => (
-                        <div key={p.id} className="mb-1">
-                          <div className="flex">
-                            <div className="w-6">{i + 1}.</div>
-                            <div className="flex-1 uppercase font-bold">{p.name}</div>
-                            <div className="w-48">Tuổi: {p.age}</div>
-                            <div className="w-48">Phòng: {p.room}</div>
-                          </div>
-                          <div className="pl-6">Chẩn đoán: {p.diagnosis}</div>
-                          <div className="pl-6">Chuyển đến: {p.transferTo}</div>
-                        </div>
-                      ))}
-                    </div>
+                  <div className="report-section">
+                    <div className="font-bold uppercase mb-2">III. BỆNH CHUYỂN</div>
+                    <table>
+                      <colgroup>
+                        <col style={{ width: '40px' }} />
+                        <col style={{ width: '180px' }} />
+                        <col style={{ width: '50px' }} />
+                        <col style={{ width: '70px' }} />
+                        <col />
+                        <col style={{ width: '130px' }} />
+                      </colgroup>
+                      <thead>
+                        <tr>
+                          <th>STT</th>
+                          <th>Họ tên</th>
+                          <th>Tuổi</th>
+                          <th>Phòng</th>
+                          <th>Chẩn đoán</th>
+                          <th>Chuyển đến</th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {reportToPrint.transferPatients.map((p, i) => (
+                          <tr key={p.id} className="patient-item">
+                            <td className="text-center">{i + 1}</td>
+                            <td className="uppercase font-bold">{p.name}</td>
+                            <td className="text-center">{p.age}</td>
+                            <td className="text-center">{p.room}</td>
+                            <td>{p.diagnosis}</td>
+                            <td>{p.transferTo}</td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
                   </div>
                 )}
 
                 {/* IV */}
                 {reportToPrint.progressPatients.length > 0 && (
-                  <div>
-                    <div className="font-bold uppercase">IV. BỆNH DIỄN BIẾN</div>
-                    <div className="pl-4">
-                      {reportToPrint.progressPatients.map((p, i) => (
-                        <div key={p.id} className="mb-1">
-                          <div className="flex">
-                            <div className="w-6">{i + 1}.</div>
-                            <div className="flex-1 uppercase font-bold">{p.name}</div>
-                            <div className="w-48">Phòng: {p.room}</div>
-                          </div>
-                          <div className="pl-6">
-                            {p.events.map((e) => (
-                              <div key={e.id}>{e.time}: {e.description}</div>
-                            ))}
-                          </div>
-                        </div>
-                      ))}
-                    </div>
+                  <div className="report-section">
+                    <div className="font-bold uppercase mb-2">IV. BỆNH DIỄN BIẾN</div>
+                    <table>
+                      <colgroup>
+                        <col style={{ width: '40px' }} />
+                        <col style={{ width: '180px' }} />
+                        <col style={{ width: '70px' }} />
+                        <col />
+                      </colgroup>
+                      <thead>
+                        <tr>
+                          <th>STT</th>
+                          <th>Họ tên</th>
+                          <th>Phòng</th>
+                          <th>Diễn biến</th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {reportToPrint.progressPatients.map((p, i) => (
+                          <tr key={p.id} className="patient-item">
+                            <td className="text-center">{i + 1}</td>
+                            <td className="uppercase font-bold">{p.name}</td>
+                            <td className="text-center">{p.room}</td>
+                            <td>
+                              {p.events.map((e) => (
+                                <div key={e.id} className="mb-1">
+                                  <span className="font-bold">{e.time}:</span> {e.description}
+                                </div>
+                              ))}
+                            </td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
                   </div>
                 )}
 
                 {/* V */}
                 {reportToPrint.newPatients.length > 0 && (
-                  <div>
-                    <div className="font-bold uppercase">V. BỆNH MỚI</div>
-                    <div className="pl-4">
-                      {reportToPrint.newPatients.map((p, i) => (
-                        <div key={p.id} className="mb-1">
-                          <div className="flex">
-                            <div className="w-6">{i + 1}.</div>
-                            <div className="flex-1 uppercase font-bold">{p.name}</div>
-                            <div className="w-48">Tuổi: {p.age}</div>
-                            <div className="w-48">Phòng: {p.room}</div>
-                          </div>
-                          <div className="pl-6">Chẩn đoán: {p.diagnosis}</div>
-                        </div>
-                      ))}
-                    </div>
+                  <div className="report-section">
+                    <div className="font-bold uppercase mb-2">V. BỆNH MỚI</div>
+                    <table>
+                      <colgroup>
+                        <col style={{ width: '40px' }} />
+                        <col style={{ width: '180px' }} />
+                        <col style={{ width: '50px' }} />
+                        <col style={{ width: '70px' }} />
+                        <col />
+                      </colgroup>
+                      <thead>
+                        <tr>
+                          <th>STT</th>
+                          <th>Họ tên</th>
+                          <th>Tuổi</th>
+                          <th>Phòng</th>
+                          <th>Chẩn đoán</th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {reportToPrint.newPatients.map((p, i) => (
+                          <tr key={p.id} className="patient-item">
+                            <td className="text-center">{i + 1}</td>
+                            <td className="uppercase font-bold">{p.name}</td>
+                            <td className="text-center">{p.age}</td>
+                            <td className="text-center">{p.room}</td>
+                            <td>{p.diagnosis}</td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
                   </div>
                 )}
 
                 {/* VI */}
-                <div>
+                <div className="report-section">
                   <div className="font-bold uppercase">VI. CÁC VẤN ĐỀ KHÁC:</div>
                   <div className="pl-8 whitespace-pre-wrap">{reportToPrint.otherIssues}</div>
                 </div>
 
                 {/* VII */}
-                <div className="mt-12 text-center">
+                <div className="signature-section">
                   <div className="font-bold uppercase">BÁC SĨ TRỰC KÝ TÊN</div>
+                  <div style={{ height: '20px' }}></div>
                 </div>
               </div>
             </>

@@ -27,6 +27,7 @@ export const ProductivityProvider: React.FC<{ children: React.ReactNode }> = ({ 
     emg: 60,
     respiratoryFunction: 120,
     jointInjection: 30,
+    bedTarget: 75,
   });
   const [avgTreatmentDays, setAvgTreatmentDaysState] = useState<number>(7);
 

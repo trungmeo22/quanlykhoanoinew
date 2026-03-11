@@ -2,7 +2,8 @@ import React, { useState, useMemo } from 'react';
 import { BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip, Legend, ResponsiveContainer, LineChart, Line, PieChart, Pie, Cell } from 'recharts';
 import { Users, UserMinus, Activity, AlertTriangle, Plus, Edit2, Settings, Trash2, Save, X, Calendar } from 'lucide-react';
 import { useProductivity } from '../context/ProductivityContext';
-import { DailyStatisticsReport } from '../types';
+import { useHolter } from '../context/HolterContext';
+import { DailyStatisticsReport, HolterRecord } from '../types';
 import { format, subDays, subWeeks, subMonths, startOfWeek, endOfWeek, startOfMonth, endOfMonth, isWithinInterval, parseISO, eachDayOfInterval } from 'date-fns';
 
 const StatCard = ({ title, value, icon: Icon, colorClass, onClick }: any) => (
@@ -29,11 +30,13 @@ export default function ProductivityDashboard() {
     avgTreatmentDays, 
     setAvgTreatmentDays 
   } = useProductivity();
+  const { haRecords, ecgRecords } = useHolter();
   const [timeRange, setTimeRange] = useState<'Ngày' | 'Tuần' | 'Tháng'>('Ngày');
   const [isStatsFormOpen, setIsStatsFormOpen] = useState(false);
   const [editingStats, setEditingStats] = useState<DailyStatisticsReport | null>(null);
   const [isTargetsFormOpen, setIsTargetsFormOpen] = useState(false);
   const [isAvgDaysFormOpen, setIsAvgDaysFormOpen] = useState(false);
+  const [visibleStatsCount, setVisibleStatsCount] = useState(3);
 
   const [statsFormData, setStatsFormData] = useState<Partial<DailyStatisticsReport>>({
     date: format(new Date(), 'yyyy-MM-dd'),
@@ -114,31 +117,50 @@ export default function ProductivityDashboard() {
 
   const clsProgressData = useMemo(() => {
     const now = new Date();
-    let startDate: Date;
-    if (timeRange === 'Ngày') startDate = subDays(now, 7);
-    else if (timeRange === 'Tuần') startDate = subWeeks(now, 4);
-    else startDate = subMonths(now, 6);
+    const data = [];
 
-    const filteredStats = statsReports.filter(r => parseISO(r.date) >= startDate);
-    
-    const totals = {
-      ultrasound: filteredStats.reduce((sum, r) => sum + (r.ultrasound || 0), 0),
-      holterHA: filteredStats.reduce((sum, r) => sum + (r.holterHA || 0), 0),
-      holterECG: filteredStats.reduce((sum, r) => sum + (r.holterECG || 0), 0),
-      emg: filteredStats.reduce((sum, r) => sum + (r.emg || 0), 0),
-      respiratoryFunction: filteredStats.reduce((sum, r) => sum + (r.respiratoryFunction || 0), 0),
-      jointInjection: filteredStats.reduce((sum, r) => sum + (r.jointInjection || 0), 0),
-    };
+    // Calculate for the last 6 months
+    for (let i = 5; i >= 0; i--) {
+      const monthDate = subMonths(now, i);
+      const startOfM = startOfMonth(monthDate);
+      const endOfM = endOfMonth(monthDate);
+      const monthLabel = format(monthDate, 'MM/yy');
 
-    return [
-      { name: 'Siêu âm', progress: Math.min(100, Math.round((totals.ultrasound / targets.ultrasound) * 100)) },
-      { name: 'Holter HA', progress: Math.min(100, Math.round((totals.holterHA / targets.holterHA) * 100)) },
-      { name: 'Holter ECG', progress: Math.min(100, Math.round((totals.holterECG / targets.holterECG) * 100)) },
-      { name: 'Điện cơ', progress: Math.min(100, Math.round((totals.emg / targets.emg) * 100)) },
-      { name: 'Đo CNHH', progress: Math.min(100, Math.round((totals.respiratoryFunction / targets.respiratoryFunction) * 100)) },
-      { name: 'Tiêm khớp', progress: Math.min(100, Math.round((totals.jointInjection / targets.jointInjection) * 100)) },
-    ];
-  }, [statsReports, targets, timeRange]);
+      const monthStats = statsReports.filter(r => {
+        const d = parseISO(r.date);
+        return isWithinInterval(d, { start: startOfM, end: endOfM });
+      });
+      
+      const getHolterCountInMonth = (records: HolterRecord[]) => {
+        return records.filter(r => {
+          const d = parseISO(r.scheduledDate);
+          return isWithinInterval(d, { start: startOfM, end: endOfM }) && 
+                 (r.status === 'Đang lắp' || r.status === 'Đã tháo');
+        }).length;
+      };
+
+      const totals = {
+        ultrasound: monthStats.reduce((sum, r) => sum + (r.ultrasound || 0), 0),
+        holterHA: getHolterCountInMonth(haRecords),
+        holterECG: getHolterCountInMonth(ecgRecords),
+        emg: monthStats.reduce((sum, r) => sum + (r.emg || 0), 0),
+        respiratoryFunction: monthStats.reduce((sum, r) => sum + (r.respiratoryFunction || 0), 0),
+        jointInjection: monthStats.reduce((sum, r) => sum + (r.jointInjection || 0), 0),
+      };
+
+      data.push({
+        name: monthLabel,
+        'Siêu âm': Math.min(100, Math.round((totals.ultrasound / (targets.ultrasound || 1)) * 100)),
+        'Holter HA': Math.min(100, Math.round((totals.holterHA / (targets.holterHA || 1)) * 100)),
+        'Holter ECG': Math.min(100, Math.round((totals.holterECG / (targets.holterECG || 1)) * 100)),
+        'Điện cơ': Math.min(100, Math.round((totals.emg / (targets.emg || 1)) * 100)),
+        'Đo CNHH': Math.min(100, Math.round((totals.respiratoryFunction / (targets.respiratoryFunction || 1)) * 100)),
+        'Tiêm khớp': Math.min(100, Math.round((totals.jointInjection / (targets.jointInjection || 1)) * 100)),
+      });
+    }
+
+    return data;
+  }, [statsReports, targets, haRecords, ecgRecords]);
 
   const currentStats = useMemo(() => {
     const latest = dutyReports[dutyReports.length - 1];
@@ -174,6 +196,26 @@ export default function ProductivityDashboard() {
     setStatsFormData(report);
     setIsStatsFormOpen(true);
   };
+
+  const getHolterCountForDate = (records: HolterRecord[], dateStr: string) => {
+    return records.filter(r => {
+      const recordDate = format(parseISO(r.scheduledDate), 'yyyy-MM-dd');
+      return recordDate === dateStr && (r.status === 'Đang lắp' || r.status === 'Đã tháo');
+    }).length;
+  };
+
+  // Auto-calculate Holter counts when date changes
+  React.useEffect(() => {
+    if (statsFormData.date) {
+      const haCount = getHolterCountForDate(haRecords, statsFormData.date);
+      const ecgCount = getHolterCountForDate(ecgRecords, statsFormData.date);
+      setStatsFormData(prev => ({
+        ...prev,
+        holterHA: haCount,
+        holterECG: ecgCount
+      }));
+    }
+  }, [statsFormData.date, haRecords, ecgRecords]);
 
   return (
     <div className="space-y-6 animate-in fade-in duration-500 pb-20">
@@ -226,7 +268,7 @@ export default function ProductivityDashboard() {
               <Pie 
                 data={[
                   { name: 'Còn', value: currentStats.remaining }, 
-                  { name: 'Trống', value: Math.max(0, 75 - currentStats.remaining) }
+                  { name: 'Trống', value: Math.max(0, targets.bedTarget - currentStats.remaining) }
                 ]} 
                 dataKey="value" 
                 nameKey="name" 
@@ -243,9 +285,9 @@ export default function ProductivityDashboard() {
             </PieChart>
           </ResponsiveContainer>
           <p className="text-2xl font-bold text-gray-900 dark:text-white">
-            {Math.round((currentStats.remaining / 75) * 100)}%
+            {Math.round((currentStats.remaining / targets.bedTarget) * 100)}%
           </p>
-          <p className="text-sm text-gray-500 mt-2">Dựa trên {currentStats.remaining} bệnh nhân hiện tại</p>
+          <p className="text-sm text-gray-500 mt-2">Dựa trên {currentStats.remaining}/{targets.bedTarget} giường</p>
         </div>
       </div>
 
@@ -266,14 +308,23 @@ export default function ProductivityDashboard() {
           </ResponsiveContainer>
         </div>
         <div className="bg-white dark:bg-gray-800 p-6 rounded-2xl shadow-sm border border-gray-100 dark:border-gray-700">
-          <h3 className="text-lg font-semibold text-gray-800 dark:text-gray-200 mb-4">Tiến độ chỉ tiêu CLS</h3>
+          <h3 className="text-lg font-semibold text-gray-800 dark:text-gray-200 mb-4">Tiến độ chỉ tiêu CLS (%)</h3>
           <ResponsiveContainer width="100%" height={300}>
             <BarChart data={clsProgressData}>
               <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="#f0f0f0" />
               <XAxis dataKey="name" axisLine={false} tickLine={false} />
-              <YAxis axisLine={false} tickLine={false} />
-              <Tooltip contentStyle={{ borderRadius: '12px', border: 'none', boxShadow: '0 4px 12px rgba(0,0,0,0.1)' }} />
-              <Bar dataKey="progress" name="% đạt chỉ tiêu" fill="var(--primary-600)" radius={[4, 4, 0, 0]} />
+              <YAxis axisLine={false} tickLine={false} domain={[0, 100]} />
+              <Tooltip 
+                contentStyle={{ borderRadius: '12px', border: 'none', boxShadow: '0 4px 12px rgba(0,0,0,0.1)' }}
+                formatter={(value: number) => [`${value}%`, '']}
+              />
+              <Legend verticalAlign="top" align="right" iconType="circle" />
+              <Bar dataKey="Siêu âm" fill="var(--primary-600)" radius={[4, 4, 0, 0]} />
+              <Bar dataKey="Holter HA" fill="#10b981" radius={[4, 4, 0, 0]} />
+              <Bar dataKey="Holter ECG" fill="#f59e0b" radius={[4, 4, 0, 0]} />
+              <Bar dataKey="Điện cơ" fill="#8b5cf6" radius={[4, 4, 0, 0]} />
+              <Bar dataKey="Đo CNHH" fill="#ef4444" radius={[4, 4, 0, 0]} />
+              <Bar dataKey="Tiêm khớp" fill="#06b6d4" radius={[4, 4, 0, 0]} />
             </BarChart>
           </ResponsiveContainer>
         </div>
@@ -296,11 +347,11 @@ export default function ProductivityDashboard() {
             </tr>
           </thead>
           <tbody>
-            {statsReports.slice().reverse().map((r) => (
+            {statsReports.slice().reverse().slice(0, visibleStatsCount).map((r) => (
               <tr key={r.id} className="bg-white border-b dark:bg-gray-800 dark:border-gray-700 hover:bg-gray-50 dark:hover:bg-gray-700/50 transition-colors">
                 <td className="px-6 py-4 font-medium text-gray-900 dark:text-white">{format(parseISO(r.date), 'dd/MM/yyyy')}</td>
-                <td className="px-6 py-4">{r.holterHA}</td>
-                <td className="px-6 py-4">{r.holterECG}</td>
+                <td className="px-6 py-4">{getHolterCountForDate(haRecords, r.date)}</td>
+                <td className="px-6 py-4">{getHolterCountForDate(ecgRecords, r.date)}</td>
                 <td className="px-6 py-4">{r.ultrasound}</td>
                 <td className="px-6 py-4">{r.emg}</td>
                 <td className="px-6 py-4">{r.respiratoryFunction}</td>
@@ -318,6 +369,17 @@ export default function ProductivityDashboard() {
           </tbody>
         </table>
         </div>
+        
+        {statsReports.length > visibleStatsCount && (
+          <div className="mt-4 flex justify-center">
+            <button 
+              onClick={() => setVisibleStatsCount(prev => prev + 5)}
+              className="px-6 py-2 text-sm font-bold text-primary-600 hover:bg-primary-50 dark:hover:bg-primary-900/20 rounded-xl border border-primary-200 dark:border-primary-800 transition-colors"
+            >
+              Xem thêm
+            </button>
+          </div>
+        )}
       </div>
 
       {isStatsFormOpen && (
@@ -360,21 +422,21 @@ export default function ProductivityDashboard() {
                   />
                 </div>
                 <div>
-                  <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">Holter HA</label>
+                  <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">Holter HA (Tự động)</label>
                   <input 
                     type="number" 
                     value={statsFormData.holterHA} 
-                    onChange={e => setStatsFormData({...statsFormData, holterHA: parseInt(e.target.value) || 0})}
-                    className="w-full p-2 rounded-xl border border-gray-200 dark:border-gray-700 bg-gray-50 dark:bg-gray-900 focus:ring-2 focus:ring-primary-500 outline-none" 
+                    readOnly
+                    className="w-full p-2 rounded-xl border border-gray-200 dark:border-gray-700 bg-gray-100 dark:bg-gray-800 text-gray-500 cursor-not-allowed outline-none" 
                   />
                 </div>
                 <div>
-                  <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">Holter ECG</label>
+                  <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">Holter ECG (Tự động)</label>
                   <input 
                     type="number" 
                     value={statsFormData.holterECG} 
-                    onChange={e => setStatsFormData({...statsFormData, holterECG: parseInt(e.target.value) || 0})}
-                    className="w-full p-2 rounded-xl border border-gray-200 dark:border-gray-700 bg-gray-50 dark:bg-gray-900 focus:ring-2 focus:ring-primary-500 outline-none" 
+                    readOnly
+                    className="w-full p-2 rounded-xl border border-gray-200 dark:border-gray-700 bg-gray-100 dark:bg-gray-800 text-gray-500 cursor-not-allowed outline-none" 
                   />
                 </div>
                 <div>
@@ -419,16 +481,54 @@ export default function ProductivityDashboard() {
         <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-gray-900/50 backdrop-blur-sm">
           <div className="bg-white dark:bg-gray-800 rounded-2xl shadow-xl w-full max-w-lg p-6">
             <h2 className="text-xl font-bold mb-4">Chỉnh sửa mục tiêu</h2>
-            <form onSubmit={(e) => { e.preventDefault(); setIsTargetsFormOpen(false); }}>
-              {Object.entries(targets).map(([key, value]) => (
-                <div key={key} className="mb-2">
-                  <label className="block text-sm font-medium">{key}</label>
-                  <input type="number" defaultValue={value} className="w-full p-2 border rounded" />
+            <form onSubmit={(e) => { 
+              e.preventDefault(); 
+              const formData = new FormData(e.currentTarget);
+              const newTargets = {
+                ultrasound: parseInt(formData.get('ultrasound') as string) || 0,
+                holterHA: parseInt(formData.get('holterHA') as string) || 0,
+                holterECG: parseInt(formData.get('holterECG') as string) || 0,
+                emg: parseInt(formData.get('emg') as string) || 0,
+                respiratoryFunction: parseInt(formData.get('respiratoryFunction') as string) || 0,
+                jointInjection: parseInt(formData.get('jointInjection') as string) || 0,
+                bedTarget: parseInt(formData.get('bedTarget') as string) || 0,
+              };
+              setTargets(newTargets);
+              setIsTargetsFormOpen(false); 
+            }}>
+              <div className="grid grid-cols-2 gap-4">
+                <div>
+                  <label className="block text-sm font-medium mb-1">Siêu âm (tháng)</label>
+                  <input name="ultrasound" type="number" defaultValue={targets.ultrasound} className="w-full p-2 border rounded-xl dark:bg-gray-700 dark:border-gray-600" />
                 </div>
-              ))}
-              <div className="flex justify-end gap-2 mt-4">
-                <button type="button" onClick={() => setIsTargetsFormOpen(false)} className="px-4 py-2 bg-gray-200 rounded">Hủy</button>
-                <button type="submit" className="px-4 py-2 bg-primary-600 text-white rounded">Lưu</button>
+                <div>
+                  <label className="block text-sm font-medium mb-1">Holter HA (tháng)</label>
+                  <input name="holterHA" type="number" defaultValue={targets.holterHA} className="w-full p-2 border rounded-xl dark:bg-gray-700 dark:border-gray-600" />
+                </div>
+                <div>
+                  <label className="block text-sm font-medium mb-1">Holter ECG (tháng)</label>
+                  <input name="holterECG" type="number" defaultValue={targets.holterECG} className="w-full p-2 border rounded-xl dark:bg-gray-700 dark:border-gray-600" />
+                </div>
+                <div>
+                  <label className="block text-sm font-medium mb-1">Điện cơ (tháng)</label>
+                  <input name="emg" type="number" defaultValue={targets.emg} className="w-full p-2 border rounded-xl dark:bg-gray-700 dark:border-gray-600" />
+                </div>
+                <div>
+                  <label className="block text-sm font-medium mb-1">Đo CNHH (tháng)</label>
+                  <input name="respiratoryFunction" type="number" defaultValue={targets.respiratoryFunction} className="w-full p-2 border rounded-xl dark:bg-gray-700 dark:border-gray-600" />
+                </div>
+                <div>
+                  <label className="block text-sm font-medium mb-1">Tiêm khớp (tháng)</label>
+                  <input name="jointInjection" type="number" defaultValue={targets.jointInjection} className="w-full p-2 border rounded-xl dark:bg-gray-700 dark:border-gray-600" />
+                </div>
+                <div className="col-span-2">
+                  <label className="block text-sm font-medium mb-1">Số giường (ngày)</label>
+                  <input name="bedTarget" type="number" defaultValue={targets.bedTarget} className="w-full p-2 border rounded-xl dark:bg-gray-700 dark:border-gray-600" />
+                </div>
+              </div>
+              <div className="flex justify-end gap-2 mt-6">
+                <button type="button" onClick={() => setIsTargetsFormOpen(false)} className="px-4 py-2 text-gray-600 hover:bg-gray-100 rounded-xl">Hủy</button>
+                <button type="submit" className="px-6 py-2 bg-primary-600 text-white rounded-xl font-bold">Lưu mục tiêu</button>
               </div>
             </form>
           </div>

@@ -105,6 +105,7 @@ export interface ProductivityTargets {
   emg: number;
   respiratoryFunction: number;
   jointInjection: number;
+  bedTarget: number;
 }
 
 export interface ErrorReport {

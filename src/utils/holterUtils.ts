@@ -16,11 +16,58 @@ export const checkCollision = (
     r.id !== editingId
   );
   
-  const overlapping = relevantRecords.filter(r => {
-    const existingStart = parseISO(r.scheduledDate);
-    const existingEnd = addHours(existingStart, 24);
-    return newStart < existingEnd && newEnd > existingStart;
+  // Create events for sweep-line algorithm
+  const events: { time: Date; type: 'start' | 'end'; record: HolterRecord | 'new' }[] = [];
+  
+  // Add new record events
+  events.push({ time: newStart, type: 'start', record: 'new' });
+  events.push({ time: newEnd, type: 'end', record: 'new' });
+  
+  // Add existing records that overlap with the new record's window
+  relevantRecords.forEach(r => {
+    const start = parseISO(r.scheduledDate);
+    const end = addHours(start, 24);
+    
+    // We only care about records that have any overlap with the new record's 24h window
+    if (newStart < end && newEnd > start) {
+      events.push({ time: start, type: 'start', record: r });
+      events.push({ time: end, type: 'end', record: r });
+    }
   });
   
-  return overlapping.length >= maxMachines ? overlapping : [];
+  // Sort events by time
+  // If times are equal, 'end' comes before 'start' to allow back-to-back scheduling
+  events.sort((a, b) => {
+    const diff = a.time.getTime() - b.time.getTime();
+    if (diff !== 0) return diff;
+    if (a.type === 'end' && b.type === 'start') return -1;
+    if (a.type === 'start' && b.type === 'end') return 1;
+    return 0;
+  });
+  
+  let currentConcurrent = 0;
+  const activeRecords = new Set<HolterRecord | 'new'>();
+  const resultCollisionRecords = new Set<HolterRecord>();
+  let collisionInNewInterval = false;
+
+  for (const event of events) {
+    if (event.type === 'start') {
+      currentConcurrent++;
+      activeRecords.add(event.record);
+      
+      // If we exceed maxMachines AND the new record is one of the active ones,
+      // then we have a collision for the new record.
+      if (currentConcurrent > maxMachines && activeRecords.has('new')) {
+        collisionInNewInterval = true;
+        activeRecords.forEach(r => {
+          if (r !== 'new') resultCollisionRecords.add(r);
+        });
+      }
+    } else {
+      currentConcurrent--;
+      activeRecords.delete(event.record);
+    }
+  }
+  
+  return collisionInNewInterval ? Array.from(resultCollisionRecords) : [];
 };
