@@ -28,6 +28,57 @@ export interface WeeklyTask {
   deadline: string; // YYYY-MM-DD
 }
 
+export interface TransferPatient {
+  id: string;
+  name: string;
+  age: string;
+  room: string;
+  diagnosis: string;
+  transferTo: string;
+}
+
+export interface PatientEvent {
+  id: string;
+  time: string;
+  description: string;
+}
+
+export interface ProgressPatient {
+  id: string;
+  name: string;
+  room: string;
+  events: PatientEvent[];
+}
+
+export interface NewPatient {
+  id: string;
+  name: string;
+  age: string;
+  room: string;
+  diagnosis: string;
+}
+
+export interface DutyReport {
+  id: string;
+  date: string;
+  doctor: string;
+  nurses: string;
+  stats: {
+    old: string;
+    in: string;
+    out: string;
+    transferDept: string;
+    transferHosp: string;
+    remaining: string;
+  };
+  transferPatients: TransferPatient[];
+  progressPatients: ProgressPatient[];
+  newPatients: NewPatient[];
+  otherIssues: string;
+  signature: string;
+  createdAt: string;
+}
+
 export interface DailyDutyReport {
   id: string;
   date: string; // YYYY-MM-DD
@@ -40,6 +91,8 @@ export interface DailyStatisticsReport {
   id: string;
   date: string; // YYYY-MM-DD
   ultrasound: number;
+  holterHA: number;
+  holterECG: number;
   emg: number;
   respiratoryFunction: number;
   jointInjection: number;

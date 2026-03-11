@@ -4,57 +4,7 @@ import { format, parseISO, subDays, isAfter } from 'date-fns';
 import html2pdf from 'html2pdf.js';
 import { db, auth } from '../firebase';
 import { collection, onSnapshot, addDoc, deleteDoc, doc, setDoc, query, orderBy } from 'firebase/firestore';
-
-interface TransferPatient {
-  id: string;
-  name: string;
-  age: string;
-  room: string;
-  diagnosis: string;
-  transferTo: string;
-}
-
-interface PatientEvent {
-  id: string;
-  time: string;
-  description: string;
-}
-
-interface ProgressPatient {
-  id: string;
-  name: string;
-  room: string;
-  events: PatientEvent[];
-}
-
-interface NewPatient {
-  id: string;
-  name: string;
-  age: string;
-  room: string;
-  diagnosis: string;
-}
-
-export interface DutyReport {
-  id: string;
-  date: string;
-  doctor: string;
-  nurses: string;
-  stats: {
-    old: string;
-    in: string;
-    out: string;
-    transferDept: string;
-    transferHosp: string;
-    remaining: string;
-  };
-  transferPatients: TransferPatient[];
-  progressPatients: ProgressPatient[];
-  newPatients: NewPatient[];
-  otherIssues: string;
-  signature: string;
-  createdAt: string;
-}
+import { DutyReport, TransferPatient, ProgressPatient, NewPatient, PatientEvent } from '../types';
 
 interface DutyReportManagementProps {
   onBack: () => void;
@@ -336,8 +286,8 @@ export default function DutyReportManagement({ onBack }: DutyReportManagementPro
       <div className="p-4 md:p-6 space-y-8 max-h-[70vh] overflow-y-auto">
         {/* I. THÀNH PHẦN TRỰC */}
         <section>
-          <h3 className="text-lg font-bold text-blue-600 dark:text-blue-400 mb-4 flex items-center">
-            <span className="bg-blue-100 dark:bg-blue-900/50 text-blue-700 dark:text-blue-300 w-8 h-8 rounded-lg flex items-center justify-center mr-3">I</span>
+          <h3 className="text-lg font-bold text-primary-600 dark:text-primary-400 mb-4 flex items-center">
+            <span className="bg-primary-100 dark:bg-primary-900/50 text-primary-700 dark:text-primary-300 w-8 h-8 rounded-lg flex items-center justify-center mr-3">I</span>
             THÀNH PHẦN TRỰC
           </h3>
           <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
@@ -347,7 +297,7 @@ export default function DutyReportManagement({ onBack }: DutyReportManagementPro
                 type="date"
                 value={formData.date}
                 onChange={(e) => setFormData({...formData, date: e.target.value})}
-                className="w-full px-4 py-2 rounded-xl border border-gray-200 dark:border-gray-600 bg-gray-50 dark:bg-gray-700 text-gray-900 dark:text-white focus:ring-2 focus:ring-blue-500 outline-none"
+                className="w-full px-4 py-2 rounded-xl border border-gray-200 dark:border-gray-600 bg-gray-50 dark:bg-gray-700 text-gray-900 dark:text-white focus:ring-2 focus:ring-primary-500 outline-none"
               />
             </div>
             <div>
@@ -357,7 +307,7 @@ export default function DutyReportManagement({ onBack }: DutyReportManagementPro
                 value={formData.doctor}
                 onChange={(e) => setFormData({...formData, doctor: e.target.value})}
                 placeholder="VD: BS Nam"
-                className="w-full px-4 py-2 rounded-xl border border-gray-200 dark:border-gray-600 bg-gray-50 dark:bg-gray-700 text-gray-900 dark:text-white focus:ring-2 focus:ring-blue-500 outline-none"
+                className="w-full px-4 py-2 rounded-xl border border-gray-200 dark:border-gray-600 bg-gray-50 dark:bg-gray-700 text-gray-900 dark:text-white focus:ring-2 focus:ring-primary-500 outline-none"
               />
             </div>
             <div>
@@ -367,7 +317,7 @@ export default function DutyReportManagement({ onBack }: DutyReportManagementPro
                 value={formData.nurses}
                 onChange={(e) => setFormData({...formData, nurses: e.target.value})}
                 placeholder="VD: Hoa + Linh"
-                className="w-full px-4 py-2 rounded-xl border border-gray-200 dark:border-gray-600 bg-gray-50 dark:bg-gray-700 text-gray-900 dark:text-white focus:ring-2 focus:ring-blue-500 outline-none"
+                className="w-full px-4 py-2 rounded-xl border border-gray-200 dark:border-gray-600 bg-gray-50 dark:bg-gray-700 text-gray-900 dark:text-white focus:ring-2 focus:ring-primary-500 outline-none"
               />
             </div>
           </div>
@@ -375,8 +325,8 @@ export default function DutyReportManagement({ onBack }: DutyReportManagementPro
 
         {/* II. TÌNH HÌNH KHOA */}
         <section>
-          <h3 className="text-lg font-bold text-blue-600 dark:text-blue-400 mb-4 flex items-center">
-            <span className="bg-blue-100 dark:bg-blue-900/50 text-blue-700 dark:text-blue-300 w-8 h-8 rounded-lg flex items-center justify-center mr-3">II</span>
+          <h3 className="text-lg font-bold text-primary-600 dark:text-primary-400 mb-4 flex items-center">
+            <span className="bg-primary-100 dark:bg-primary-900/50 text-primary-700 dark:text-primary-300 w-8 h-8 rounded-lg flex items-center justify-center mr-3">II</span>
             TÌNH HÌNH KHOA
           </h3>
           <div className="grid grid-cols-2 md:grid-cols-6 gap-4">
@@ -392,7 +342,7 @@ export default function DutyReportManagement({ onBack }: DutyReportManagementPro
                       ...formData, 
                       stats: { ...formData.stats!, [field]: e.target.value }
                     })}
-                    className="w-full px-4 py-2 rounded-xl border border-gray-200 dark:border-gray-600 bg-gray-50 dark:bg-gray-700 text-gray-900 dark:text-white focus:ring-2 focus:ring-blue-500 outline-none"
+                    className="w-full px-4 py-2 rounded-xl border border-gray-200 dark:border-gray-600 bg-gray-50 dark:bg-gray-700 text-gray-900 dark:text-white focus:ring-2 focus:ring-primary-500 outline-none"
                   />
                 </div>
               );
@@ -403,8 +353,8 @@ export default function DutyReportManagement({ onBack }: DutyReportManagementPro
         {/* III. BỆNH CHUYỂN */}
         <section>
           <div className="flex justify-between items-center mb-4">
-            <h3 className="text-lg font-bold text-blue-600 dark:text-blue-400 flex items-center">
-              <span className="bg-blue-100 dark:bg-blue-900/50 text-blue-700 dark:text-blue-300 w-8 h-8 rounded-lg flex items-center justify-center mr-3">III</span>
+            <h3 className="text-lg font-bold text-primary-600 dark:text-primary-400 flex items-center">
+              <span className="bg-primary-100 dark:bg-primary-900/50 text-primary-700 dark:text-primary-300 w-8 h-8 rounded-lg flex items-center justify-center mr-3">III</span>
               BỆNH CHUYỂN
             </h3>
           </div>
@@ -440,7 +390,7 @@ export default function DutyReportManagement({ onBack }: DutyReportManagementPro
             {formData.transferPatients?.length === 0 && (
               <p className="text-sm text-gray-500 dark:text-gray-400 italic">Chưa có bệnh nhân chuyển</p>
             )}
-            <button onClick={addTransferPatient} className="mt-2 flex items-center justify-center w-full text-sm font-medium text-blue-600 hover:text-blue-700 bg-blue-50 hover:bg-blue-100 dark:bg-blue-900/30 dark:text-blue-400 px-4 py-3 rounded-xl border border-dashed border-blue-200 dark:border-blue-800 transition-colors">
+            <button onClick={addTransferPatient} className="mt-2 flex items-center justify-center w-full text-sm font-medium text-primary-600 hover:text-primary-700 bg-primary-50 hover:bg-primary-100 dark:bg-primary-900/30 dark:text-primary-400 px-4 py-3 rounded-xl border border-dashed border-primary-200 dark:border-primary-800 transition-colors">
               <PlusCircle className="w-5 h-5 mr-2" /> Thêm bệnh nhân chuyển
             </button>
           </div>
@@ -449,8 +399,8 @@ export default function DutyReportManagement({ onBack }: DutyReportManagementPro
         {/* IV. BỆNH DIỄN BIẾN */}
         <section>
           <div className="flex justify-between items-center mb-4">
-            <h3 className="text-lg font-bold text-blue-600 dark:text-blue-400 flex items-center">
-              <span className="bg-blue-100 dark:bg-blue-900/50 text-blue-700 dark:text-blue-300 w-8 h-8 rounded-lg flex items-center justify-center mr-3">IV</span>
+            <h3 className="text-lg font-bold text-primary-600 dark:text-primary-400 flex items-center">
+              <span className="bg-primary-100 dark:bg-primary-900/50 text-primary-700 dark:text-primary-300 w-8 h-8 rounded-lg flex items-center justify-center mr-3">IV</span>
               BỆNH DIỄN BIẾN
             </h3>
           </div>
@@ -470,7 +420,7 @@ export default function DutyReportManagement({ onBack }: DutyReportManagementPro
                 </div>
                 
                 {/* Events */}
-                <div className="pl-4 border-l-2 border-blue-200 dark:border-blue-800 space-y-2">
+                <div className="pl-4 border-l-2 border-primary-200 dark:border-primary-800 space-y-2">
                   {patient.events.map(event => (
                     <div key={event.id} className="flex gap-2 items-start">
                       <input type="text" placeholder="Giờ (VD: 14:00)" value={event.time} onChange={(e) => updateEvent(patient.id, event.id, 'time', e.target.value)} className="w-24 px-2 py-1.5 rounded-lg border border-gray-200 dark:border-gray-600 bg-white dark:bg-gray-700 text-sm" />
@@ -480,7 +430,7 @@ export default function DutyReportManagement({ onBack }: DutyReportManagementPro
                       </button>
                     </div>
                   ))}
-                  <button onClick={() => addEvent(patient.id)} className="text-sm text-blue-600 hover:text-blue-700 dark:text-blue-400 flex items-center mt-2">
+                  <button onClick={() => addEvent(patient.id)} className="text-sm text-primary-600 hover:text-primary-700 dark:text-primary-400 flex items-center mt-2">
                     <Plus className="w-4 h-4 mr-1" /> Add Event
                   </button>
                 </div>
@@ -489,7 +439,7 @@ export default function DutyReportManagement({ onBack }: DutyReportManagementPro
             {formData.progressPatients?.length === 0 && (
               <p className="text-sm text-gray-500 dark:text-gray-400 italic">Chưa có bệnh diễn biến</p>
             )}
-            <button onClick={addProgressPatient} className="mt-2 flex items-center justify-center w-full text-sm font-medium text-blue-600 hover:text-blue-700 bg-blue-50 hover:bg-blue-100 dark:bg-blue-900/30 dark:text-blue-400 px-4 py-3 rounded-xl border border-dashed border-blue-200 dark:border-blue-800 transition-colors">
+            <button onClick={addProgressPatient} className="mt-2 flex items-center justify-center w-full text-sm font-medium text-primary-600 hover:text-primary-700 bg-primary-50 hover:bg-primary-100 dark:bg-primary-900/30 dark:text-primary-400 px-4 py-3 rounded-xl border border-dashed border-primary-200 dark:border-primary-800 transition-colors">
               <PlusCircle className="w-5 h-5 mr-2" /> Thêm bệnh diễn biến
             </button>
           </div>
@@ -498,8 +448,8 @@ export default function DutyReportManagement({ onBack }: DutyReportManagementPro
         {/* V. BỆNH MỚI */}
         <section>
           <div className="flex justify-between items-center mb-4">
-            <h3 className="text-lg font-bold text-blue-600 dark:text-blue-400 flex items-center">
-              <span className="bg-blue-100 dark:bg-blue-900/50 text-blue-700 dark:text-blue-300 w-8 h-8 rounded-lg flex items-center justify-center mr-3">V</span>
+            <h3 className="text-lg font-bold text-primary-600 dark:text-primary-400 flex items-center">
+              <span className="bg-primary-100 dark:bg-primary-900/50 text-primary-700 dark:text-primary-300 w-8 h-8 rounded-lg flex items-center justify-center mr-3">V</span>
               BỆNH MỚI
             </h3>
           </div>
@@ -532,7 +482,7 @@ export default function DutyReportManagement({ onBack }: DutyReportManagementPro
             {formData.newPatients?.length === 0 && (
               <p className="text-sm text-gray-500 dark:text-gray-400 italic">Chưa có bệnh mới</p>
             )}
-            <button onClick={addNewPatient} className="mt-2 flex items-center justify-center w-full text-sm font-medium text-blue-600 hover:text-blue-700 bg-blue-50 hover:bg-blue-100 dark:bg-blue-900/30 dark:text-blue-400 px-4 py-3 rounded-xl border border-dashed border-blue-200 dark:border-blue-800 transition-colors">
+            <button onClick={addNewPatient} className="mt-2 flex items-center justify-center w-full text-sm font-medium text-primary-600 hover:text-primary-700 bg-primary-50 hover:bg-primary-100 dark:bg-primary-900/30 dark:text-primary-400 px-4 py-3 rounded-xl border border-dashed border-primary-200 dark:border-primary-800 transition-colors">
               <PlusCircle className="w-5 h-5 mr-2" /> Thêm bệnh mới
             </button>
           </div>
@@ -540,22 +490,22 @@ export default function DutyReportManagement({ onBack }: DutyReportManagementPro
 
         {/* VI. CÁC VẤN ĐỀ KHÁC */}
         <section>
-          <h3 className="text-lg font-bold text-blue-600 dark:text-blue-400 mb-4 flex items-center">
-            <span className="bg-blue-100 dark:bg-blue-900/50 text-blue-700 dark:text-blue-300 w-8 h-8 rounded-lg flex items-center justify-center mr-3">VI</span>
+          <h3 className="text-lg font-bold text-primary-600 dark:text-primary-400 mb-4 flex items-center">
+            <span className="bg-primary-100 dark:bg-primary-900/50 text-primary-700 dark:text-primary-300 w-8 h-8 rounded-lg flex items-center justify-center mr-3">VI</span>
             CÁC VẤN ĐỀ KHÁC
           </h3>
           <textarea
             value={formData.otherIssues}
             onChange={(e) => setFormData({...formData, otherIssues: e.target.value})}
             rows={3}
-            className="w-full px-4 py-3 rounded-xl border border-gray-200 dark:border-gray-600 bg-gray-50 dark:bg-gray-700 text-gray-900 dark:text-white focus:ring-2 focus:ring-blue-500 outline-none"
+            className="w-full px-4 py-3 rounded-xl border border-gray-200 dark:border-gray-600 bg-gray-50 dark:bg-gray-700 text-gray-900 dark:text-white focus:ring-2 focus:ring-primary-500 outline-none"
           />
         </section>
 
         {/* VII. BÁC SĨ TRỰC KÝ TÊN */}
         <section>
-          <h3 className="text-lg font-bold text-blue-600 dark:text-blue-400 mb-4 flex items-center">
-            <span className="bg-blue-100 dark:bg-blue-900/50 text-blue-700 dark:text-blue-300 w-8 h-8 rounded-lg flex items-center justify-center mr-3">VII</span>
+          <h3 className="text-lg font-bold text-primary-600 dark:text-primary-400 mb-4 flex items-center">
+            <span className="bg-primary-100 dark:bg-primary-900/50 text-primary-700 dark:text-primary-300 w-8 h-8 rounded-lg flex items-center justify-center mr-3">VII</span>
             BÁC SĨ TRỰC KÝ TÊN
           </h3>
           <input
@@ -563,7 +513,7 @@ export default function DutyReportManagement({ onBack }: DutyReportManagementPro
             value={formData.signature}
             onChange={(e) => setFormData({...formData, signature: e.target.value})}
             placeholder="Tên bác sĩ ký báo cáo..."
-            className="w-full md:w-1/2 px-4 py-2 rounded-xl border border-gray-200 dark:border-gray-600 bg-gray-50 dark:bg-gray-700 text-gray-900 dark:text-white focus:ring-2 focus:ring-blue-500 outline-none"
+            className="w-full md:w-1/2 px-4 py-2 rounded-xl border border-gray-200 dark:border-gray-600 bg-gray-50 dark:bg-gray-700 text-gray-900 dark:text-white focus:ring-2 focus:ring-primary-500 outline-none"
           />
         </section>
       </div>
@@ -577,7 +527,7 @@ export default function DutyReportManagement({ onBack }: DutyReportManagementPro
         </button>
         <button
           onClick={handleSave}
-          className="px-6 py-2.5 rounded-xl font-medium bg-blue-600 text-white hover:bg-blue-700 transition-colors flex items-center shadow-sm"
+          className="px-6 py-2.5 rounded-xl font-medium bg-primary-600 text-white hover:bg-primary-700 transition-colors flex items-center shadow-sm"
         >
           <Save className="w-5 h-5 mr-2" />
           Lưu báo cáo
@@ -670,9 +620,9 @@ export default function DutyReportManagement({ onBack }: DutyReportManagementPro
                       <div className="text-sm text-gray-500 dark:text-gray-400 mb-1">Chuyển viện</div>
                       <div className="font-bold text-lg text-gray-900 dark:text-white">{viewReportData.stats.transferHosp || '0'}</div>
                     </div>
-                    <div className="bg-blue-50 dark:bg-blue-900/20 p-3 rounded-xl border border-blue-200 dark:border-blue-800 text-center">
-                      <div className="text-sm text-blue-600 dark:text-blue-400 mb-1 font-medium">Còn</div>
-                      <div className="font-bold text-lg text-blue-700 dark:text-blue-300">{viewReportData.stats.remaining || '0'}</div>
+                    <div className="bg-primary-50 dark:bg-primary-900/20 p-3 rounded-xl border border-primary-200 dark:border-primary-800 text-center">
+                      <div className="text-sm text-primary-600 dark:text-primary-400 mb-1 font-medium">Còn</div>
+                      <div className="font-bold text-lg text-primary-700 dark:text-primary-300">{viewReportData.stats.remaining || '0'}</div>
                     </div>
                   </div>
                 </div>
@@ -714,7 +664,7 @@ export default function DutyReportManagement({ onBack }: DutyReportManagementPro
                         <div className="pl-0 sm:pl-6 space-y-3">
                           {p.events.map((e) => (
                             <div key={e.id} className="flex flex-col sm:flex-row sm:gap-3">
-                              <span className="font-bold text-blue-600 dark:text-blue-400 whitespace-nowrap">{e.time}:</span>
+                              <span className="font-bold text-primary-600 dark:text-primary-400 whitespace-nowrap">{e.time}:</span>
                               <span className="text-gray-700 dark:text-gray-300">{e.description}</span>
                             </div>
                           ))}
@@ -794,7 +744,7 @@ export default function DutyReportManagement({ onBack }: DutyReportManagementPro
             {!showForm && !viewReportData && (
               <button
                 onClick={() => setShowForm(true)}
-                className="flex items-center justify-center px-4 py-2 bg-blue-600 text-white rounded-xl hover:bg-blue-700 transition-colors shadow-sm"
+                className="flex items-center justify-center px-4 py-2 bg-primary-600 text-white rounded-xl hover:bg-primary-700 transition-colors shadow-sm"
               >
                 <Plus className="w-5 h-5 md:mr-2" />
                 <span className="hidden md:inline">Thêm báo cáo</span>
@@ -842,10 +792,10 @@ export default function DutyReportManagement({ onBack }: DutyReportManagementPro
                   <div 
                     key={record.id} 
                     onClick={() => setViewReportData(record)}
-                    className="bg-white dark:bg-gray-800 rounded-2xl border border-gray-100 dark:border-gray-700 shadow-sm overflow-hidden flex items-center p-4 relative cursor-pointer hover:border-blue-300 dark:hover:border-blue-700 transition-colors"
+                    className="bg-white dark:bg-gray-800 rounded-2xl border border-gray-100 dark:border-gray-700 shadow-sm overflow-hidden flex items-center p-4 relative cursor-pointer hover:border-primary-300 dark:hover:border-primary-700 transition-colors"
                   >
-                    {/* Green left border indicator */}
-                    <div className="absolute left-0 top-0 bottom-0 w-1.5 bg-emerald-500"></div>
+                    {/* Primary left border indicator */}
+                    <div className="absolute left-0 top-0 bottom-0 w-1.5 bg-primary-500"></div>
                     
                     <div className="flex-1 pl-3">
                       <h3 className="text-xl font-bold text-gray-900 dark:text-white mb-1">

@@ -1,11 +1,13 @@
 import React, { createContext, useContext, useState, useEffect } from 'react';
 import { ErrorReport } from '../types';
 import { db, auth } from '../firebase';
-import { collection, onSnapshot, addDoc, query, orderBy } from 'firebase/firestore';
+import { collection, onSnapshot, addDoc, query, orderBy, doc, updateDoc, deleteDoc } from 'firebase/firestore';
 
 interface ErrorContextType {
   errorReports: ErrorReport[];
   addErrorReports: (reports: Omit<ErrorReport, 'id' | 'created_at'>[]) => Promise<void>;
+  updateErrorReport: (id: string, report: Partial<ErrorReport>) => Promise<void>;
+  deleteErrorReport: (id: string) => Promise<void>;
 }
 
 const ErrorContext = createContext<ErrorContextType | undefined>(undefined);
@@ -51,8 +53,24 @@ export const ErrorProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     }
   };
 
+  const updateErrorReport = async (id: string, report: Partial<ErrorReport>) => {
+    try {
+      await updateDoc(doc(db, 'error_reports', id), report);
+    } catch (error) {
+      console.error("Error updating error report:", error);
+    }
+  };
+
+  const deleteErrorReport = async (id: string) => {
+    try {
+      await deleteDoc(doc(db, 'error_reports', id));
+    } catch (error) {
+      console.error("Error deleting error report:", error);
+    }
+  };
+
   return (
-    <ErrorContext.Provider value={{ errorReports, addErrorReports }}>
+    <ErrorContext.Provider value={{ errorReports, addErrorReports, updateErrorReport, deleteErrorReport }}>
       {children}
     </ErrorContext.Provider>
   );

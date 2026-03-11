@@ -10,7 +10,7 @@ interface LayoutProps {
 }
 
 export default function Layout({ children, onLogout, currentView, setCurrentView, mainRef }: LayoutProps) {
-  const [isSidebarOpen, setIsSidebarOpen] = useState(true);
+  const [isSidebarOpen, setIsSidebarOpen] = useState(false);
   const [isMobileMenuOpen, setIsMobileMenuOpen] = useState(false);
 
   const navItems = [
@@ -33,13 +33,25 @@ export default function Layout({ children, onLogout, currentView, setCurrentView
           isSidebarOpen ? 'w-64' : 'w-[70px]'
         } bg-white dark:bg-gray-800 shadow-lg transition-all duration-300 ease-in-out flex flex-col hidden md:flex`}
       >
-        <div className="h-16 flex items-center justify-center border-b border-gray-100 dark:border-gray-700">
-          <button
-            onClick={() => setIsSidebarOpen(!isSidebarOpen)}
-            className="p-2 rounded-md text-gray-400 hover:text-gray-500 hover:bg-gray-100 dark:hover:bg-gray-700"
-          >
-            <Menu className="h-6 w-6" />
-          </button>
+        <div className={`h-16 flex items-center justify-center border-b border-gray-100 dark:border-gray-700 ${isSidebarOpen ? 'bg-primary-600' : ''} transition-colors`}>
+          {isSidebarOpen ? (
+            <div className="flex items-center justify-between w-full px-4">
+              <span className="text-white font-bold text-lg truncate">Khoa Nội</span>
+              <button
+                onClick={() => setIsSidebarOpen(false)}
+                className="p-1.5 rounded-lg text-white/80 hover:text-white hover:bg-white/10 transition-colors"
+              >
+                <Menu className="h-5 w-5" />
+              </button>
+            </div>
+          ) : (
+            <button
+              onClick={() => setIsSidebarOpen(true)}
+              className="p-2 rounded-lg text-gray-400 hover:text-primary-600 hover:bg-primary-50 dark:hover:bg-primary-900/30 transition-all"
+            >
+              <Menu className="h-6 w-6" />
+            </button>
+          )}
         </div>
         <div className="flex-1 overflow-y-auto pt-5 pb-4">
           <nav className="px-2 space-y-1">
@@ -96,12 +108,18 @@ export default function Layout({ children, onLogout, currentView, setCurrentView
             );
           })}
         </nav>
+        <div className="border-t border-gray-200 dark:border-gray-700 p-4">
+          <button onClick={onLogout} className="flex items-center w-full text-gray-600 dark:text-gray-300 hover:text-red-500 transition-colors px-4 py-3 text-base font-medium rounded-md">
+            <LogOut className="h-6 w-6 mr-4" />
+            <span>Đăng xuất</span>
+          </button>
+        </div>
       </div>
 
       {/* Main Content */}
       <div className="flex-1 flex flex-col overflow-hidden">
         <header className="bg-white dark:bg-gray-800 shadow-sm z-10 h-16 flex items-center px-4 md:px-8">
-          <button onClick={() => setIsMobileMenuOpen(true)} className="md:hidden p-2 text-gray-400 hover:text-gray-500">
+          <button onClick={() => setIsMobileMenuOpen(true)} className="md:hidden p-2 text-gray-400 hover:text-primary-600 transition-colors">
             <Menu className="h-6 w-6" />
           </button>
           <span className="ml-4 text-xl font-bold text-gray-900 dark:text-white md:hidden">Khoa Nội</span>

@@ -30,7 +30,7 @@ export default function VitalSignsDetail({ patient, onBack }: VitalSignsDetailPr
   const [editingRecord, setEditingRecord] = useState<VitalSignRecord | null>(null);
   const [deleteConfirm, setDeleteConfirm] = useState<string | null>(null);
 
-  // Form States
+  // Add Form States
   const [date, setDate] = useState(format(new Date(), 'yyyy-MM-dd'));
   const [time, setTime] = useState(format(new Date(), 'HH:mm'));
   const [bloodPressure, setBloodPressure] = useState('');
@@ -38,6 +38,15 @@ export default function VitalSignsDetail({ patient, onBack }: VitalSignsDetailPr
   const [spO2, setSpO2] = useState<number | ''>('');
   const [temperature, setTemperature] = useState<number | ''>('');
   const [note, setNote] = useState('');
+
+  // Edit Form States
+  const [editDate, setEditDate] = useState('');
+  const [editTime, setEditTime] = useState('');
+  const [editBloodPressure, setEditBloodPressure] = useState('');
+  const [editPulse, setEditPulse] = useState<number | ''>('');
+  const [editSpO2, setEditSpO2] = useState<number | ''>('');
+  const [editTemperature, setEditTemperature] = useState<number | ''>('');
+  const [editNote, setEditNote] = useState('');
 
   useEffect(() => {
     if (!auth.currentUser) {
@@ -91,13 +100,13 @@ export default function VitalSignsDetail({ patient, onBack }: VitalSignsDetailPr
 
   const handleEditClick = (record: VitalSignRecord) => {
     setEditingRecord(record);
-    setDate(record.date);
-    setTime(record.time);
-    setBloodPressure(record.bloodPressure);
-    setPulse(record.pulse);
-    setSpO2(record.spO2);
-    setTemperature(record.temperature);
-    setNote(record.note || '');
+    setEditDate(record.date);
+    setEditTime(record.time);
+    setEditBloodPressure(record.bloodPressure);
+    setEditPulse(record.pulse);
+    setEditSpO2(record.spO2);
+    setEditTemperature(record.temperature);
+    setEditNote(record.note || '');
   };
 
   const handleSaveEdit = async (e: React.FormEvent) => {
@@ -107,17 +116,16 @@ export default function VitalSignsDetail({ patient, onBack }: VitalSignsDetailPr
     try {
       const updatedRecord: VitalSignRecord = {
         ...editingRecord,
-        date,
-        time,
-        bloodPressure,
-        pulse,
-        spO2,
-        temperature,
-        note
+        date: editDate,
+        time: editTime,
+        bloodPressure: editBloodPressure,
+        pulse: editPulse,
+        spO2: editSpO2,
+        temperature: editTemperature,
+        note: editNote
       };
       await setDoc(doc(db, 'vs_records', editingRecord.id), updatedRecord);
       setEditingRecord(null);
-      resetForm();
     } catch (error) {
       console.error("Error updating VS record:", error);
     }
@@ -195,14 +203,14 @@ export default function VitalSignsDetail({ patient, onBack }: VitalSignsDetailPr
         </button>
       </div>
 
-      {/* Add/Edit Form Modal */}
-      {(showAddForm || editingRecord) && (
+      {/* Add Form Modal */}
+      {showAddForm && (
         <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/50 backdrop-blur-sm animate-in fade-in duration-200">
           <div className="bg-white dark:bg-gray-800 rounded-2xl p-6 w-full max-w-lg shadow-xl max-h-[90vh] overflow-y-auto">
             <h3 className="text-lg font-bold text-gray-900 dark:text-white mb-4">
-              {editingRecord ? 'Sửa dữ liệu DHST' : 'Thêm dữ liệu DHST mới'}
+              Thêm dữ liệu DHST mới
             </h3>
-            <form onSubmit={editingRecord ? handleSaveEdit : handleSaveNew} className="space-y-4">
+            <form onSubmit={handleSaveNew} className="space-y-4">
               <div className="grid grid-cols-2 gap-4">
                 <div>
                   <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">Ngày đo</label>
@@ -287,7 +295,116 @@ export default function VitalSignsDetail({ patient, onBack }: VitalSignsDetailPr
               <div className="flex justify-end gap-3 pt-4 mt-6 border-t border-gray-100 dark:border-gray-700">
                 <button
                   type="button"
-                  onClick={resetForm}
+                  onClick={() => setShowAddForm(false)}
+                  className="px-4 py-2 rounded-xl border border-gray-200 dark:border-gray-700 text-gray-700 dark:text-gray-300 hover:bg-gray-50 dark:hover:bg-gray-700 transition-colors font-medium"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="submit"
+                  className="px-4 py-2 rounded-xl bg-blue-600 text-white hover:bg-blue-700 transition-colors font-medium shadow-sm"
+                >
+                  Save
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {/* Edit Form Modal */}
+      {editingRecord && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/50 backdrop-blur-sm animate-in fade-in duration-200">
+          <div className="bg-white dark:bg-gray-800 rounded-2xl p-6 w-full max-w-lg shadow-xl max-h-[90vh] overflow-y-auto">
+            <h3 className="text-lg font-bold text-gray-900 dark:text-white mb-4">
+              Sửa dữ liệu DHST
+            </h3>
+            <form onSubmit={handleSaveEdit} className="space-y-4">
+              <div className="grid grid-cols-2 gap-4">
+                <div>
+                  <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">Ngày đo</label>
+                  <input
+                    type="date"
+                    required
+                    value={editDate}
+                    onChange={(e) => setEditDate(e.target.value)}
+                    className="w-full px-4 py-2 rounded-xl border border-gray-200 dark:border-gray-600 bg-white dark:bg-gray-700 text-gray-900 dark:text-white focus:ring-2 focus:ring-blue-500 outline-none transition-all"
+                  />
+                </div>
+                <div>
+                  <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">Thời điểm đo</label>
+                  <input
+                    type="time"
+                    required
+                    value={editTime}
+                    onChange={(e) => setEditTime(e.target.value)}
+                    className="w-full px-4 py-2 rounded-xl border border-gray-200 dark:border-gray-600 bg-white dark:bg-gray-700 text-gray-900 dark:text-white focus:ring-2 focus:ring-blue-500 outline-none transition-all"
+                  />
+                </div>
+              </div>
+              
+              <div className="grid grid-cols-2 gap-4">
+                <div>
+                  <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">Huyết áp</label>
+                  <input
+                    type="text"
+                    value={editBloodPressure}
+                    onChange={(e) => setEditBloodPressure(e.target.value)}
+                    className="w-full px-4 py-2 rounded-xl border border-gray-200 dark:border-gray-600 bg-white dark:bg-gray-700 text-gray-900 dark:text-white focus:ring-2 focus:ring-blue-500 outline-none transition-all"
+                    placeholder="VD: 120/80"
+                  />
+                </div>
+                <div>
+                  <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">Mạch (lần/phút)</label>
+                  <input
+                    type="number"
+                    value={editPulse}
+                    onChange={(e) => setEditPulse(e.target.value ? Number(e.target.value) : '')}
+                    className="w-full px-4 py-2 rounded-xl border border-gray-200 dark:border-gray-600 bg-white dark:bg-gray-700 text-gray-900 dark:text-white focus:ring-2 focus:ring-blue-500 outline-none transition-all"
+                    placeholder="VD: 80"
+                  />
+                </div>
+              </div>
+
+              <div className="grid grid-cols-2 gap-4">
+                <div>
+                  <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">SpO2 (%)</label>
+                  <input
+                    type="number"
+                    value={editSpO2}
+                    onChange={(e) => setEditSpO2(e.target.value ? Number(e.target.value) : '')}
+                    className="w-full px-4 py-2 rounded-xl border border-gray-200 dark:border-gray-600 bg-white dark:bg-gray-700 text-gray-900 dark:text-white focus:ring-2 focus:ring-blue-500 outline-none transition-all"
+                    placeholder="VD: 98"
+                  />
+                </div>
+                <div>
+                  <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">Nhiệt độ (°C)</label>
+                  <input
+                    type="number"
+                    step="0.1"
+                    value={editTemperature}
+                    onChange={(e) => setEditTemperature(e.target.value ? Number(e.target.value) : '')}
+                    className="w-full px-4 py-2 rounded-xl border border-gray-200 dark:border-gray-600 bg-white dark:bg-gray-700 text-gray-900 dark:text-white focus:ring-2 focus:ring-blue-500 outline-none transition-all"
+                    placeholder="VD: 37.2"
+                  />
+                </div>
+              </div>
+
+              <div>
+                <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">Chú thích</label>
+                <textarea
+                  value={editNote}
+                  onChange={(e) => setEditNote(e.target.value)}
+                  rows={2}
+                  className="w-full px-4 py-2 rounded-xl border border-gray-200 dark:border-gray-600 bg-white dark:bg-gray-700 text-gray-900 dark:text-white focus:ring-2 focus:ring-blue-500 outline-none transition-all resize-none"
+                  placeholder="Ghi chú thêm..."
+                />
+              </div>
+
+              <div className="flex justify-end gap-3 pt-4 mt-6 border-t border-gray-100 dark:border-gray-700">
+                <button
+                  type="button"
+                  onClick={() => setEditingRecord(null)}
                   className="px-4 py-2 rounded-xl border border-gray-200 dark:border-gray-700 text-gray-700 dark:text-gray-300 hover:bg-gray-50 dark:hover:bg-gray-700 transition-colors font-medium"
                 >
                   Cancel

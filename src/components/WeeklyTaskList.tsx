@@ -89,8 +89,8 @@ export default function WeeklyTaskList() {
 
   const getStatusColor = (status: TaskStatus) => {
     switch (status) {
-      case 'Đã xong': return 'text-emerald-600 bg-emerald-50 dark:text-emerald-400 dark:bg-emerald-900/30 border-emerald-200 dark:border-emerald-800';
-      case 'Đang làm': return 'text-orange-600 bg-orange-50 dark:text-orange-400 dark:bg-orange-900/30 border-orange-200 dark:border-orange-800';
+      case 'Đã xong': return 'text-primary-600 bg-primary-50 dark:text-primary-400 dark:bg-primary-900/30 border-primary-200 dark:border-primary-800';
+      case 'Đang làm': return 'text-primary-600 bg-primary-50 dark:text-primary-400 dark:bg-primary-900/30 border-primary-200 dark:border-primary-800';
       case 'Chưa làm': return 'text-gray-600 bg-gray-50 dark:text-gray-400 dark:bg-gray-800/50 border-gray-200 dark:border-gray-700';
       default: return 'text-gray-600 bg-gray-50';
     }
@@ -119,7 +119,7 @@ export default function WeeklyTaskList() {
         {!isAdding && (
           <button
             onClick={() => { setIsAdding(true); setEditingId(null); resetForm(); }}
-            className="inline-flex items-center px-4 py-2 border border-transparent text-sm font-medium rounded-xl shadow-sm text-white bg-emerald-600 hover:bg-emerald-700 focus:outline-none focus:ring-2 focus:ring-offset-2 focus:ring-emerald-500 transition-colors"
+            className="inline-flex items-center px-4 py-2 border border-transparent text-sm font-medium rounded-xl shadow-sm text-white bg-primary-600 hover:bg-primary-700 focus:outline-none focus:ring-2 focus:ring-offset-2 focus:ring-primary-500 transition-colors"
           >
             <Plus className="w-4 h-4 mr-1.5" /> Báo công việc tuần
           </button>
@@ -138,7 +138,7 @@ export default function WeeklyTaskList() {
                 placeholder="Nhập nội dung công việc..."
                 value={title}
                 onChange={(e) => setTitle(e.target.value)}
-                className="block w-full rounded-xl border-gray-300 dark:border-gray-600 shadow-sm focus:border-emerald-500 focus:ring-emerald-500 sm:text-sm dark:bg-gray-700 p-3 border min-h-[80px]"
+                className="block w-full rounded-xl border-gray-300 dark:border-gray-600 shadow-sm focus:border-primary-500 focus:ring-primary-500 sm:text-sm dark:bg-gray-700 p-3 border min-h-[80px]"
                 required
               />
             </div>
@@ -151,7 +151,7 @@ export default function WeeklyTaskList() {
                   placeholder="Người phụ trách"
                   value={assignee}
                   onChange={(e) => setAssignee(e.target.value)}
-                  className="block w-full rounded-xl border-gray-300 dark:border-gray-600 shadow-sm focus:border-emerald-500 focus:ring-emerald-500 sm:text-sm dark:bg-gray-700 p-2.5 border"
+                  className="block w-full rounded-xl border-gray-300 dark:border-gray-600 shadow-sm focus:border-primary-500 focus:ring-primary-500 sm:text-sm dark:bg-gray-700 p-2.5 border"
                   required
                 />
               </div>
@@ -161,7 +161,7 @@ export default function WeeklyTaskList() {
                   type="date"
                   value={deadline}
                   onChange={(e) => setDeadline(e.target.value)}
-                  className="block w-full rounded-xl border-gray-300 dark:border-gray-600 shadow-sm focus:border-emerald-500 focus:ring-emerald-500 sm:text-sm dark:bg-gray-700 p-2.5 border"
+                  className="block w-full rounded-xl border-gray-300 dark:border-gray-600 shadow-sm focus:border-primary-500 focus:ring-primary-500 sm:text-sm dark:bg-gray-700 p-2.5 border"
                   required
                 />
               </div>
@@ -170,7 +170,7 @@ export default function WeeklyTaskList() {
                 <select
                   value={status}
                   onChange={(e) => setStatus(e.target.value as TaskStatus)}
-                  className="block w-full rounded-xl border-gray-300 dark:border-gray-600 shadow-sm focus:border-emerald-500 focus:ring-emerald-500 sm:text-sm dark:bg-gray-700 p-2.5 border"
+                  className="block w-full rounded-xl border-gray-300 dark:border-gray-600 shadow-sm focus:border-primary-500 focus:ring-primary-500 sm:text-sm dark:bg-gray-700 p-2.5 border"
                 >
                   <option value="Chưa làm">Chưa làm</option>
                   <option value="Đang làm">Đang làm</option>
@@ -183,13 +183,13 @@ export default function WeeklyTaskList() {
               <button 
                 type="button" 
                 onClick={() => { setIsAdding(false); setEditingId(null); }} 
-                className="px-4 py-2 text-sm font-medium text-gray-700 bg-white border border-gray-300 rounded-xl shadow-sm hover:bg-gray-50 focus:outline-none focus:ring-2 focus:ring-offset-2 focus:ring-emerald-500 dark:bg-gray-700 dark:text-gray-300 dark:border-gray-600 dark:hover:bg-gray-600"
+                className="px-4 py-2 text-sm font-medium text-gray-700 bg-white border border-gray-300 rounded-xl shadow-sm hover:bg-gray-50 focus:outline-none focus:ring-2 focus:ring-offset-2 focus:ring-primary-500 dark:bg-gray-700 dark:text-gray-300 dark:border-gray-600 dark:hover:bg-gray-600"
               >
                 Cancel
               </button>
               <button 
                 type="submit" 
-                className="px-4 py-2 text-sm font-medium text-white bg-emerald-600 border border-transparent rounded-xl shadow-sm hover:bg-emerald-700 focus:outline-none focus:ring-2 focus:ring-offset-2 focus:ring-emerald-500"
+                className="px-4 py-2 text-sm font-medium text-white bg-primary-600 border border-transparent rounded-xl shadow-sm hover:bg-primary-700 focus:outline-none focus:ring-2 focus:ring-offset-2 focus:ring-primary-500"
               >
                 Save
               </button>
@@ -215,7 +215,7 @@ export default function WeeklyTaskList() {
                 <span className="flex items-center"><span className="font-medium mr-1">Deadline:</span> {formatDate(task.deadline)}</span>
               </div>
               <div className="flex space-x-2">
-                <button onClick={() => handleEdit(task)} className="p-2 text-blue-600 bg-blue-50 rounded-lg hover:bg-blue-100 dark:text-blue-400 dark:bg-blue-900/30 dark:hover:bg-blue-900/50">
+                <button onClick={() => handleEdit(task)} className="p-2 text-primary-600 bg-primary-50 rounded-lg hover:bg-primary-100 dark:text-primary-400 dark:bg-primary-900/30 dark:hover:bg-primary-900/50">
                   <Edit2 className="w-4 h-4" />
                 </button>
                 <button onClick={() => setDeleteConfirm(task.id)} className="p-2 text-red-600 bg-red-50 rounded-lg hover:bg-red-100 dark:text-red-400 dark:bg-red-900/30 dark:hover:bg-red-900/50">
@@ -266,7 +266,7 @@ export default function WeeklyTaskList() {
                 </td>
                 <td className="px-6 py-4 whitespace-nowrap text-right text-sm font-medium">
                   <div className="flex justify-end space-x-2">
-                    <button onClick={() => handleEdit(task)} className="p-1.5 text-blue-600 bg-blue-50 rounded-lg hover:bg-blue-100 dark:text-blue-400 dark:bg-blue-900/30 dark:hover:bg-blue-900/50" title="Edit">
+                    <button onClick={() => handleEdit(task)} className="p-1.5 text-primary-600 bg-primary-50 rounded-lg hover:bg-primary-100 dark:text-primary-400 dark:bg-primary-900/30 dark:hover:bg-primary-900/50" title="Edit">
                       <Edit2 className="w-4 h-4" />
                     </button>
                     <button onClick={() => setDeleteConfirm(task.id)} className="p-1.5 text-red-600 bg-red-50 rounded-lg hover:bg-red-100 dark:text-red-400 dark:bg-red-900/30 dark:hover:bg-red-900/50" title="Delete">

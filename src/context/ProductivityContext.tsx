@@ -1,13 +1,14 @@
 import React, { createContext, useContext, useState, useEffect } from 'react';
-import { DailyDutyReport, DailyStatisticsReport, ProductivityTargets } from '../types';
+import { DailyDutyReport, DailyStatisticsReport, ProductivityTargets, DutyReport } from '../types';
 import { db, auth } from '../firebase';
-import { collection, onSnapshot, addDoc, deleteDoc, doc, setDoc, getDocs } from 'firebase/firestore';
+import { collection, onSnapshot, addDoc, deleteDoc, doc, setDoc, getDocs, updateDoc, query, orderBy } from 'firebase/firestore';
 
 interface ProductivityContextType {
   dutyReports: DailyDutyReport[];
-  setDutyReports: (reports: DailyDutyReport[]) => void;
   statsReports: DailyStatisticsReport[];
-  setStatsReports: (reports: DailyStatisticsReport[]) => void;
+  addStatsReport: (report: Omit<DailyStatisticsReport, 'id'>) => Promise<void>;
+  updateStatsReport: (id: string, report: Partial<DailyStatisticsReport>) => Promise<void>;
+  deleteStatsReport: (id: string) => Promise<void>;
   targets: ProductivityTargets;
   setTargets: (targets: ProductivityTargets) => void;
   avgTreatmentDays: number;
@@ -45,12 +46,25 @@ export const ProductivityProvider: React.FC<{ children: React.ReactNode }> = ({ 
       return;
     }
 
-    const unsubDuty = onSnapshot(collection(db, 'daily_duty_reports'), (snapshot) => {
-      setDutyReportsState(snapshot.docs.map(d => d.data() as DailyDutyReport));
+    // Listen to duty_reports and map them to DailyDutyReport for productivity dashboard
+    const qDuty = query(collection(db, 'duty_reports'), orderBy('date', 'asc'));
+    const unsubDuty = onSnapshot(qDuty, (snapshot) => {
+      const mappedReports: DailyDutyReport[] = snapshot.docs.map(d => {
+        const data = d.data() as DutyReport;
+        return {
+          id: d.id,
+          date: data.date,
+          patientRemaining: parseInt(data.stats.remaining) || 0,
+          patientIn: parseInt(data.stats.in) || 0,
+          patientOut: parseInt(data.stats.out) || 0
+        };
+      });
+      setDutyReportsState(mappedReports);
     });
 
-    const unsubStats = onSnapshot(collection(db, 'daily_statistics_reports'), (snapshot) => {
-      setStatsReportsState(snapshot.docs.map(d => d.data() as DailyStatisticsReport));
+    const qStats = query(collection(db, 'daily_statistics_reports'), orderBy('date', 'asc'));
+    const unsubStats = onSnapshot(qStats, (snapshot) => {
+      setStatsReportsState(snapshot.docs.map(d => ({ ...d.data(), id: d.id } as DailyStatisticsReport)));
     });
 
     const unsubTargets = onSnapshot(doc(db, 'productivity_targets', 'targets'), (docSnap) => {
@@ -66,31 +80,27 @@ export const ProductivityProvider: React.FC<{ children: React.ReactNode }> = ({ 
     };
   }, [isAuthReady]);
 
-  const setDutyReports = async (reports: DailyDutyReport[]) => {
+  const addStatsReport = async (report: Omit<DailyStatisticsReport, 'id'>) => {
     try {
-      const snapshot = await getDocs(collection(db, 'daily_duty_reports'));
-      for (const docSnap of snapshot.docs) {
-        await deleteDoc(docSnap.ref);
-      }
-      for (const report of reports) {
-        await addDoc(collection(db, 'daily_duty_reports'), report);
-      }
+      await addDoc(collection(db, 'daily_statistics_reports'), report);
     } catch (error) {
-      console.error("Error setting duty reports:", error);
+      console.error("Error adding stats report:", error);
     }
   };
 
-  const setStatsReports = async (reports: DailyStatisticsReport[]) => {
+  const updateStatsReport = async (id: string, report: Partial<DailyStatisticsReport>) => {
     try {
-      const snapshot = await getDocs(collection(db, 'daily_statistics_reports'));
-      for (const docSnap of snapshot.docs) {
-        await deleteDoc(docSnap.ref);
-      }
-      for (const report of reports) {
-        await addDoc(collection(db, 'daily_statistics_reports'), report);
-      }
+      await updateDoc(doc(db, 'daily_statistics_reports', id), report);
     } catch (error) {
-      console.error("Error setting stats reports:", error);
+      console.error("Error updating stats report:", error);
+    }
+  };
+
+  const deleteStatsReport = async (id: string) => {
+    try {
+      await deleteDoc(doc(db, 'daily_statistics_reports', id));
+    } catch (error) {
+      console.error("Error deleting stats report:", error);
     }
   };
 
@@ -103,7 +113,17 @@ export const ProductivityProvider: React.FC<{ children: React.ReactNode }> = ({ 
   };
 
   return (
-    <ProductivityContext.Provider value={{ dutyReports, setDutyReports, statsReports, setStatsReports, targets, setTargets, avgTreatmentDays, setAvgTreatmentDays: setAvgTreatmentDaysState }}>
+    <ProductivityContext.Provider value={{ 
+      dutyReports, 
+      statsReports, 
+      addStatsReport,
+      updateStatsReport,
+      deleteStatsReport,
+      targets, 
+      setTargets, 
+      avgTreatmentDays, 
+      setAvgTreatmentDays: setAvgTreatmentDaysState 
+    }}>
       {children}
     </ProductivityContext.Provider>
   );

@@ -150,6 +150,7 @@ export default function NewVitalSignsManagement({ onBack }: NewVitalSignsManagem
   };
 
   const resetForm = () => {
+    setShowAddModal(false);
     setEditingRecord(null);
     setPatientName('');
     setRoom('');
