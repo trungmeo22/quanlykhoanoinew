@@ -36,7 +36,12 @@ export default function Layout({ children, onLogout, currentView, setCurrentView
         <div className={`h-16 flex items-center justify-center border-b border-gray-100 dark:border-gray-700 ${isSidebarOpen ? 'bg-primary-600' : ''} transition-colors`}>
           {isSidebarOpen ? (
             <div className="flex items-center justify-between w-full px-4">
-              <span className="text-white font-bold text-lg truncate">Khoa Nội</span>
+              <button 
+                onClick={() => handleNavClick('dashboard')}
+                className="text-white font-bold text-lg truncate hover:opacity-80 transition-opacity"
+              >
+                Khoa Nội
+              </button>
               <button
                 onClick={() => setIsSidebarOpen(false)}
                 className="p-1.5 rounded-lg text-white/80 hover:text-white hover:bg-white/10 transition-colors"
@@ -92,7 +97,12 @@ export default function Layout({ children, onLogout, currentView, setCurrentView
       {/* Mobile Sidebar */}
       <div className={`fixed inset-y-0 left-0 z-50 w-64 bg-white dark:bg-gray-800 shadow-lg transform ${isMobileMenuOpen ? 'translate-x-0' : '-translate-x-full'} transition duration-300 ease-in-out md:hidden flex flex-col`}>
         <div className="h-16 flex items-center justify-between px-4 border-b border-gray-100 dark:border-gray-700">
-          <span className="text-xl font-bold text-gray-900 dark:text-white">Khoa Nội</span>
+          <button 
+            onClick={() => handleNavClick('dashboard')}
+            className="text-xl font-bold text-gray-900 dark:text-white hover:text-primary-600 transition-colors"
+          >
+            Khoa Nội
+          </button>
           <button onClick={() => setIsMobileMenuOpen(false)} className="p-2 text-gray-400 hover:text-gray-500">
             <X className="h-6 w-6" />
           </button>
@@ -122,7 +132,12 @@ export default function Layout({ children, onLogout, currentView, setCurrentView
           <button onClick={() => setIsMobileMenuOpen(true)} className="md:hidden p-2 text-gray-400 hover:text-primary-600 transition-colors">
             <Menu className="h-6 w-6" />
           </button>
-          <span className="ml-4 text-xl font-bold text-gray-900 dark:text-white md:hidden">Khoa Nội</span>
+          <button 
+            onClick={() => handleNavClick('dashboard')}
+            className="ml-4 text-xl font-bold text-gray-900 dark:text-white md:hidden hover:text-primary-600 transition-colors"
+          >
+            Khoa Nội
+          </button>
         </header>
         <main ref={mainRef} className="flex-1 overflow-y-auto p-4 md:p-8">
           {children}
