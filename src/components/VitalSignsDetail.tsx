@@ -347,57 +347,57 @@ export default function VitalSignsDetail({ patient, onBack }: VitalSignsDetailPr
                 </h2>
               </div>
               
-              {/* Mobile View (Cards) */}
-              <div className="block md:hidden p-4 space-y-4">
-                <div className="relative border-l-2 border-gray-100 dark:border-gray-700 ml-3 space-y-6">
-                  {groupedRecords[d].map((record) => (
-                    <div key={record.id} className="relative pl-6 pb-2">
-                      <div className="absolute -left-[9px] top-1.5 w-4 h-4 rounded-full bg-white dark:bg-gray-800 border-2 border-blue-500"></div>
-                      <div className="bg-gray-50 dark:bg-gray-900/50 p-4 rounded-xl border border-gray-100 dark:border-gray-700">
-                        <div className="flex justify-between items-start mb-3">
-                          <span className="font-bold text-blue-600 dark:text-blue-400 text-lg">{record.time}</span>
-                          <div className="flex items-center gap-1">
-                            <button 
-                              onClick={() => handleEditClick(record)}
-                              className="p-1.5 text-blue-600 hover:bg-blue-50 dark:text-blue-400 dark:hover:bg-blue-900/30 rounded-lg transition-colors"
-                            >
-                              <Edit2 className="w-4 h-4" />
-                            </button>
-                            <button 
-                              onClick={() => setDeleteConfirm(record.id)}
-                              className="p-1.5 text-red-600 hover:bg-red-50 dark:text-red-400 dark:hover:bg-red-900/30 rounded-lg transition-colors"
-                            >
-                              <Trash2 className="w-4 h-4" />
-                            </button>
-                          </div>
-                        </div>
-                        <div className="grid grid-cols-2 gap-y-2 gap-x-4 text-sm">
-                          <div>
-                            <span className="text-gray-500 dark:text-gray-400">HA:</span>{' '}
-                            <span className="font-medium text-gray-900 dark:text-white">{record.bloodPressure || '-'}</span>
-                          </div>
-                          <div>
-                            <span className="text-gray-500 dark:text-gray-400">Mạch:</span>{' '}
-                            <span className="font-medium text-gray-900 dark:text-white">{record.pulse || '-'}</span>
-                          </div>
-                          <div>
-                            <span className="text-gray-500 dark:text-gray-400">SpO2:</span>{' '}
-                            <span className="font-medium text-gray-900 dark:text-white">{record.spO2 || '-'}</span>
-                          </div>
-                          <div>
-                            <span className="text-gray-500 dark:text-gray-400">Nhiệt độ:</span>{' '}
-                            <span className="font-medium text-gray-900 dark:text-white">{record.temperature || '-'}</span>
-                          </div>
+              {/* Mobile View (Compact Table) */}
+              <div className="block md:hidden p-2">
+                <div className="overflow-hidden rounded-xl border border-gray-200 dark:border-gray-700 bg-white dark:bg-gray-800 shadow-sm">
+                  <table className="w-full text-[11px] sm:text-xs text-left">
+                    <thead className="bg-gray-50 dark:bg-gray-900/50 text-gray-600 dark:text-gray-300 border-b border-gray-200 dark:border-gray-700">
+                      <tr>
+                        <th className="px-1.5 py-2 font-semibold w-10">Giờ</th>
+                        <th className="px-1 py-2 font-semibold text-center">HA</th>
+                        <th className="px-1 py-2 font-semibold text-center">Mạch</th>
+                        <th className="px-1 py-2 font-semibold text-center">SpO2</th>
+                        <th className="px-1 py-2 font-semibold text-center">Nhiệt</th>
+                        <th className="px-1.5 py-2 font-semibold text-right w-12"></th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-gray-100 dark:divide-gray-700">
+                      {groupedRecords[d].map((record) => (
+                        <React.Fragment key={record.id}>
+                          <tr className="hover:bg-gray-50 dark:hover:bg-gray-700/50 transition-colors">
+                            <td className="px-1.5 py-2 font-bold text-blue-600 dark:text-blue-400">{record.time}</td>
+                            <td className="px-1 py-2 text-center font-medium text-gray-900 dark:text-white">{record.bloodPressure || '-'}</td>
+                            <td className="px-1 py-2 text-center font-medium text-gray-900 dark:text-white">{record.pulse || '-'}</td>
+                            <td className="px-1 py-2 text-center font-medium text-gray-900 dark:text-white">{record.spO2 || '-'}</td>
+                            <td className="px-1 py-2 text-center font-medium text-gray-900 dark:text-white">{record.temperature || '-'}</td>
+                            <td className="px-1.5 py-2 text-right">
+                              <div className="flex items-center justify-end gap-0.5">
+                                <button 
+                                  onClick={() => handleEditClick(record)}
+                                  className="p-1 text-blue-600 hover:bg-blue-50 dark:text-blue-400 dark:hover:bg-blue-900/30 rounded transition-colors"
+                                >
+                                  <Edit2 className="w-3.5 h-3.5" />
+                                </button>
+                                <button 
+                                  onClick={() => setDeleteConfirm(record.id)}
+                                  className="p-1 text-red-600 hover:bg-red-50 dark:text-red-400 dark:hover:bg-red-900/30 rounded transition-colors"
+                                >
+                                  <Trash2 className="w-3.5 h-3.5" />
+                                </button>
+                              </div>
+                            </td>
+                          </tr>
                           {record.note && (
-                            <div className="col-span-2 mt-1 pt-2 border-t border-gray-200 dark:border-gray-700">
-                              <span className="text-gray-500 dark:text-gray-400">Chú thích:</span>{' '}
-                              <span className="text-gray-900 dark:text-white">{record.note}</span>
-                            </div>
+                            <tr className="bg-gray-50/30 dark:bg-gray-800/20">
+                              <td colSpan={6} className="px-1.5 py-1.5 text-[11px] text-gray-500 dark:text-gray-400 border-t-0">
+                                <span className="font-medium">Chú thích:</span> {record.note}
+                              </td>
+                            </tr>
                           )}
-                        </div>
-                      </div>
-                    </div>
-                  ))}
+                        </React.Fragment>
+                      ))}
+                    </tbody>
+                  </table>
                 </div>
               </div>
 
