@@ -170,13 +170,25 @@ export default function DutyReportManagement({ onBack }: DutyReportManagementPro
     setIsGeneratingPDF(true);
     
     const element = pdfRef.current;
-    element.style.display = 'block'; // Make it visible for html2pdf
+    element.style.display = 'block';
     
     const opt = {
-      margin:       15,
+      margin:       0,
       filename:     `Bao_Cao_Truc_${format(parseISO(reportToPrint.date), 'dd_MM_yyyy')}.pdf`,
       image:        { type: 'jpeg' as const, quality: 0.98 },
-      html2canvas:  { scale: 2, useCORS: true },
+      html2canvas:  { 
+        scale: 2, 
+        useCORS: true,
+        logging: false,
+        onclone: (clonedDoc: Document) => {
+          const styles = clonedDoc.querySelectorAll('style, link[rel="stylesheet"]');
+          styles.forEach(style => {
+            if (!style.textContent?.includes('.pdf-content')) {
+              style.remove();
+            }
+          });
+        }
+      },
       jsPDF:        { unit: 'mm', format: 'a4', orientation: 'portrait' as const }
     };
 
@@ -721,7 +733,58 @@ export default function DutyReportManagement({ onBack }: DutyReportManagementPro
 
       {/* Hidden PDF Template */}
       <div style={{ display: 'none' }}>
-        <div ref={pdfRef} className="bg-white p-8 text-black" style={{ width: '210mm', minHeight: '297mm', fontFamily: '"Times New Roman", Times, serif' }}>
+        <div ref={pdfRef} className="pdf-content" style={{ width: '210mm', minHeight: 'auto', fontFamily: '"Times New Roman", Times, serif', backgroundColor: '#ffffff', color: '#000000', padding: '20mm', boxSizing: 'border-box' }}>
+          <style>{`
+            .pdf-content {
+              box-sizing: border-box !important;
+            }
+            .pdf-content * {
+              box-sizing: border-box !important;
+              color: #000000 !important;
+              border-color: #000000 !important;
+              background-color: transparent !important;
+              box-shadow: none !important;
+              text-shadow: none !important;
+              font-family: "Times New Roman", Times, serif !important;
+            }
+            .pdf-content .bg-white { background-color: #ffffff !important; }
+            .pdf-content table {
+              width: 100% !important;
+              border-collapse: collapse !important;
+              table-layout: fixed !important;
+              margin-bottom: 10px !important;
+            }
+            .pdf-content th, .pdf-content td {
+              border: 1px solid #000000 !important;
+              padding: 4px !important;
+              text-align: left !important;
+              vertical-align: top !important;
+              font-size: 14px !important;
+            }
+            .pdf-content th {
+              font-weight: normal !important;
+            }
+            .pdf-content .text-center { text-align: center !important; }
+            .pdf-content .font-bold { font-weight: bold !important; }
+            .pdf-content .uppercase { text-transform: uppercase !important; }
+            .pdf-content .mb-1 { margin-bottom: 2px !important; }
+            .pdf-content .mb-2 { margin-bottom: 4px !important; }
+            .pdf-content .mb-4 { margin-bottom: 8px !important; }
+            .pdf-content .mb-6 { margin-bottom: 12px !important; }
+            .pdf-content .mt-12 { margin-top: 48px !important; }
+            .pdf-content .pl-4 { padding-left: 16px !important; }
+            .pdf-content .pl-8 { padding-left: 32px !important; }
+            .pdf-content .flex { display: flex !important; }
+            .pdf-content .flex-1 { flex: 1 !important; }
+            .pdf-content .w-full { width: 100% !important; }
+            .pdf-content .w-6 { width: 24px !important; }
+            .pdf-content .w-32 { width: 128px !important; }
+            .pdf-content .w-48 { width: 192px !important; }
+            .pdf-content .text-base { font-size: 14px !important; }
+            .pdf-content .text-xl { font-size: 18px !important; }
+            .pdf-content .text-2xl { font-size: 22px !important; }
+            .pdf-content .leading-relaxed { line-height: 1.4 !important; }
+          `}</style>
           {reportToPrint && (
             <>
               <div className="mb-6">
@@ -733,11 +796,11 @@ export default function DutyReportManagement({ onBack }: DutyReportManagementPro
                 BÁO CÁO TRỰC NGÀY {format(parseISO(reportToPrint.date), 'dd/MM/yyyy')}
               </h1>
 
-              <div className="space-y-4 text-[15px] leading-relaxed">
+              <div className="space-y-2 text-[14px] leading-relaxed">
                 {/* I */}
                 <div>
-                  <div className="font-bold uppercase mb-1">I. THÀNH PHẦN TRỰC</div>
-                  <div className="pl-8 grid grid-cols-2">
+                  <div className="font-bold uppercase">I. THÀNH PHẦN TRỰC</div>
+                  <div className="pl-8">
                     <div>Bác sĩ: <span className="ml-2">{reportToPrint.doctor}</span></div>
                     <div>Điều dưỡng: <span className="ml-2">{reportToPrint.nurses}</span></div>
                   </div>
@@ -745,101 +808,104 @@ export default function DutyReportManagement({ onBack }: DutyReportManagementPro
 
                 {/* II */}
                 <div>
-                  <div className="font-bold uppercase mb-2">II. TÌNH HÌNH KHOA</div>
-                  <table className="w-full border-collapse border border-black text-center">
+                  <div className="font-bold uppercase mb-4">II. TÌNH HÌNH KHOA</div>
+                  <table>
                     <thead>
                       <tr>
-                        <th className="border border-black py-1 font-normal">Cũ</th>
-                        <th className="border border-black py-1 font-normal">Vào</th>
-                        <th className="border border-black py-1 font-normal">Ra</th>
-                        <th className="border border-black py-1 font-normal">Chuyển khoa</th>
-                        <th className="border border-black py-1 font-normal">Chuyển viện</th>
-                        <th className="border border-black py-1 font-normal">Còn</th>
+                        <th>Cũ</th>
+                        <th>Vào</th>
+                        <th>Ra</th>
+                        <th>Chuyển khoa</th>
+                        <th>Chuyển viện</th>
+                        <th>Còn</th>
                       </tr>
                     </thead>
                     <tbody>
                       <tr>
-                        <td className="border border-black py-1">{reportToPrint.stats.old}</td>
-                        <td className="border border-black py-1">{reportToPrint.stats.in}</td>
-                        <td className="border border-black py-1">{reportToPrint.stats.out}</td>
-                        <td className="border border-black py-1">{reportToPrint.stats.transferDept}</td>
-                        <td className="border border-black py-1">{reportToPrint.stats.transferHosp}</td>
-                        <td className="border border-black py-1">{reportToPrint.stats.remaining}</td>
+                        <td>{reportToPrint.stats.old}</td>
+                        <td>{reportToPrint.stats.in}</td>
+                        <td>{reportToPrint.stats.out}</td>
+                        <td>{reportToPrint.stats.transferDept}</td>
+                        <td>{reportToPrint.stats.transferHosp}</td>
+                        <td>{reportToPrint.stats.remaining}</td>
                       </tr>
                     </tbody>
                   </table>
                 </div>
 
                 {/* III */}
-                <div>
-                  <div className="font-bold uppercase mb-1">III. BỆNH CHUYỂN</div>
-                  <div className="pl-4">
-                    {reportToPrint.transferPatients.map((p, i) => (
-                      <div key={p.id} className="mb-2">
-                        <div className="flex">
-                          <div className="w-6">{i + 1}.</div>
-                          <div className="flex-1 uppercase">{p.name}</div>
-                          <div className="w-32">Tuổi: {p.age}</div>
-                          <div className="w-32">Phòng: {p.room}</div>
+                {reportToPrint.transferPatients.length > 0 && (
+                  <div>
+                    <div className="font-bold uppercase">III. BỆNH CHUYỂN</div>
+                    <div className="pl-4">
+                      {reportToPrint.transferPatients.map((p, i) => (
+                        <div key={p.id} className="mb-1">
+                          <div className="flex">
+                            <div className="w-6">{i + 1}.</div>
+                            <div className="flex-1 uppercase font-bold">{p.name}</div>
+                            <div className="w-48">Tuổi: {p.age}</div>
+                            <div className="w-48">Phòng: {p.room}</div>
+                          </div>
+                          <div className="pl-6">Chẩn đoán: {p.diagnosis}</div>
+                          <div className="pl-6">Chuyển đến: {p.transferTo}</div>
                         </div>
-                        <div className="pl-6">Chẩn đoán: {p.diagnosis}</div>
-                        <div className="pl-6">Chuyển đến: {p.transferTo}</div>
-                      </div>
-                    ))}
+                      ))}
+                    </div>
                   </div>
-                </div>
+                )}
 
                 {/* IV */}
-                <div>
-                  <div className="font-bold uppercase mb-1">IV. BỆNH DIỄN BIẾN</div>
-                  <div className="pl-4">
-                    {reportToPrint.progressPatients.map((p, i) => (
-                      <div key={p.id} className="mb-2">
-                        <div className="flex">
-                          <div className="w-6">{i + 1}.</div>
-                          <div className="flex-1 uppercase">{p.name}</div>
-                          <div className="w-32">Phòng: {p.room}</div>
+                {reportToPrint.progressPatients.length > 0 && (
+                  <div>
+                    <div className="font-bold uppercase">IV. BỆNH DIỄN BIẾN</div>
+                    <div className="pl-4">
+                      {reportToPrint.progressPatients.map((p, i) => (
+                        <div key={p.id} className="mb-1">
+                          <div className="flex">
+                            <div className="w-6">{i + 1}.</div>
+                            <div className="flex-1 uppercase font-bold">{p.name}</div>
+                            <div className="w-48">Phòng: {p.room}</div>
+                          </div>
+                          <div className="pl-6">
+                            {p.events.map((e) => (
+                              <div key={e.id}>{e.time}: {e.description}</div>
+                            ))}
+                          </div>
                         </div>
-                        <div className="pl-6">
-                          {p.events.map((e, j) => (
-                            <div key={e.id}>{e.time}: {e.description}</div>
-                          ))}
-                        </div>
-                      </div>
-                    ))}
+                      ))}
+                    </div>
                   </div>
-                </div>
+                )}
 
                 {/* V */}
-                <div>
-                  <div className="font-bold uppercase mb-1">V. BỆNH MỚI</div>
-                  <div className="pl-4">
-                    {reportToPrint.newPatients.map((p, i) => (
-                      <div key={p.id} className="mb-2">
-                        <div className="flex">
-                          <div className="w-6">{i + 1}.</div>
-                          <div className="flex-1 uppercase">{p.name}</div>
-                          <div className="w-32">Tuổi: {p.age}</div>
-                          <div className="w-32">Phòng: {p.room}</div>
+                {reportToPrint.newPatients.length > 0 && (
+                  <div>
+                    <div className="font-bold uppercase">V. BỆNH MỚI</div>
+                    <div className="pl-4">
+                      {reportToPrint.newPatients.map((p, i) => (
+                        <div key={p.id} className="mb-1">
+                          <div className="flex">
+                            <div className="w-6">{i + 1}.</div>
+                            <div className="flex-1 uppercase font-bold">{p.name}</div>
+                            <div className="w-48">Tuổi: {p.age}</div>
+                            <div className="w-48">Phòng: {p.room}</div>
+                          </div>
+                          <div className="pl-6">Chẩn đoán: {p.diagnosis}</div>
                         </div>
-                        <div className="pl-6">Chẩn đoán: {p.diagnosis}</div>
-                      </div>
-                    ))}
+                      ))}
+                    </div>
                   </div>
-                </div>
+                )}
 
                 {/* VI */}
                 <div>
-                  <div className="font-bold uppercase mb-1">VI. CÁC VẤN ĐỀ KHÁC:</div>
+                  <div className="font-bold uppercase">VI. CÁC VẤN ĐỀ KHÁC:</div>
                   <div className="pl-8 whitespace-pre-wrap">{reportToPrint.otherIssues}</div>
                 </div>
 
                 {/* VII */}
-                <div className="mt-12 flex justify-center pl-32">
-                  <div className="text-center">
-                    <div className="font-bold uppercase mb-24">BÁC SĨ TRỰC KÝ TÊN</div>
-                    <div className="font-bold">{reportToPrint.signature}</div>
-                  </div>
+                <div className="mt-12 text-center">
+                  <div className="font-bold uppercase">BÁC SĨ TRỰC KÝ TÊN</div>
                 </div>
               </div>
             </>

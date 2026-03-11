@@ -26,7 +26,11 @@ export default function Login({ onLogin }: LoginProps) {
       onLogin();
     } catch (err: any) {
       console.error("Login error:", err);
-      setError('Đăng nhập thất bại. Vui lòng thử lại.');
+      if (err.code === 'auth/admin-restricted-operation') {
+        setError('Lỗi: Anonymous Authentication chưa được bật trong Firebase Console. Vui lòng bật nó trong phần Authentication > Sign-in method.');
+      } else {
+        setError('Đăng nhập thất bại. Vui lòng thử lại.');
+      }
     } finally {
       setLoading(false);
     }
