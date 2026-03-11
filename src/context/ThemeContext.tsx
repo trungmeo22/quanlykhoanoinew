@@ -86,8 +86,10 @@ export const ThemeProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     // Handle dark mode
     if (themeMode === 'dark') {
       root.classList.add('dark');
+      root.style.colorScheme = 'dark';
     } else {
       root.classList.remove('dark');
+      root.style.colorScheme = 'light';
     }
   }, [themeColor, themeMode]);
 
