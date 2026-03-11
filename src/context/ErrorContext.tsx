@@ -13,22 +13,29 @@ const ErrorContext = createContext<ErrorContextType | undefined>(undefined);
 export const ErrorProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
   const [errorReports, setErrorReports] = useState<ErrorReport[]>([]);
 
+  const [isAuthReady, setIsAuthReady] = useState(false);
+
   useEffect(() => {
-    const unsubscribeAuth = auth.onAuthStateChanged((user) => {
-      if (user) {
-        const q = query(collection(db, 'error_reports'), orderBy('created_at', 'desc'));
-        const unsubscribe = onSnapshot(q, (snapshot) => {
-          setErrorReports(snapshot.docs.map(doc => ({ ...doc.data(), id: doc.id } as ErrorReport)));
-        }, (error) => {
-          console.error("Error fetching error reports:", error);
-        });
-        return () => unsubscribe();
-      } else {
-        setErrorReports([]);
-      }
+    const unsubscribe = auth.onAuthStateChanged((user) => {
+      setIsAuthReady(!!user);
     });
-    return () => unsubscribeAuth();
+    return () => unsubscribe();
   }, []);
+
+  useEffect(() => {
+    if (!isAuthReady) {
+      setErrorReports([]);
+      return;
+    }
+
+    const q = query(collection(db, 'error_reports'), orderBy('created_at', 'desc'));
+    const unsubscribe = onSnapshot(q, (snapshot) => {
+      setErrorReports(snapshot.docs.map(doc => ({ ...doc.data(), id: doc.id } as ErrorReport)));
+    }, (error) => {
+      console.error("Error fetching error reports:", error);
+    });
+    return () => unsubscribe();
+  }, [isAuthReady]);
 
   const addErrorReports = async (reports: Omit<ErrorReport, 'id' | 'created_at'>[]) => {
     try {

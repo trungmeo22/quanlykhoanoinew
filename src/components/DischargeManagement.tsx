@@ -1,7 +1,7 @@
 import React, { useState, useEffect } from 'react';
 import { ArrowLeft, Plus, Search, Calendar as CalendarIcon, Edit2, Trash2, Activity, Save, X, AlertCircle } from 'lucide-react';
 import { format, parseISO, subDays, isAfter, startOfDay } from 'date-fns';
-import { db } from '../firebase';
+import { db, auth } from '../firebase';
 import { collection, onSnapshot, addDoc, deleteDoc, doc, setDoc, query, orderBy } from 'firebase/firestore';
 
 interface DischargeRecord {
@@ -41,6 +41,7 @@ export default function DischargeManagement({ onBack }: DischargeManagementProps
   const [editingRecord, setEditingRecord] = useState<DischargeRecord | null>(null);
 
   useEffect(() => {
+    if (!auth.currentUser) return;
     const q = query(collection(db, 'discharge_records'), orderBy('createdAt', 'desc'));
     const unsubscribe = onSnapshot(q, (snapshot) => {
       setRecords(snapshot.docs.map(doc => ({ ...doc.data(), id: doc.id } as DischargeRecord)));

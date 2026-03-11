@@ -2,7 +2,7 @@ import React, { useState, useEffect } from 'react';
 import { ArrowLeft, Plus, Edit2, Trash2, Calendar as CalendarIcon, Clock, Activity } from 'lucide-react';
 import { format, parseISO } from 'date-fns';
 import { BGPatient } from './BloodGlucoseManagement';
-import { db } from '../firebase';
+import { db, auth } from '../firebase';
 import { collection, onSnapshot, addDoc, deleteDoc, doc, setDoc, query, where, orderBy } from 'firebase/firestore';
 
 interface BGRecord {
@@ -45,6 +45,7 @@ export default function BloodGlucoseDetail({ patient, onBack }: BloodGlucoseDeta
   const [editNote, setEditNote] = useState('');
 
   useEffect(() => {
+    if (!auth.currentUser) return;
     const q = query(collection(db, 'bg_records'), where('patientId', '==', patient.id));
     const unsubscribe = onSnapshot(q, (snapshot) => {
       setRecords(snapshot.docs.map(doc => ({ ...doc.data(), id: doc.id } as BGRecord)));

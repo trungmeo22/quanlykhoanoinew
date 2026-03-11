@@ -1,7 +1,7 @@
 import React, { useState, useEffect } from 'react';
 import { ArrowLeft, Plus, Search, User, Edit2, Trash2, ChevronRight } from 'lucide-react';
 import BloodGlucoseDetail from './BloodGlucoseDetail';
-import { db } from '../firebase';
+import { db, auth } from '../firebase';
 import { collection, onSnapshot, addDoc, deleteDoc, doc, setDoc, query, orderBy } from 'firebase/firestore';
 
 export interface BGPatient {
@@ -30,6 +30,7 @@ export default function BloodGlucoseManagement({ onBack }: BloodGlucoseManagemen
   const [doctor, setDoctor] = useState('');
 
   useEffect(() => {
+    if (!auth.currentUser) return;
     const q = query(collection(db, 'bg_patients'), orderBy('createdAt', 'desc'));
     const unsubscribe = onSnapshot(q, (snapshot) => {
       setPatients(snapshot.docs.map(doc => ({ ...doc.data(), id: doc.id } as BGPatient)));

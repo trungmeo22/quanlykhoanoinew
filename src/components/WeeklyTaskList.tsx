@@ -1,7 +1,7 @@
 import React, { useState, useEffect } from 'react';
 import { WeeklyTask, TaskStatus } from '../types';
 import { Plus, Edit2, Trash2, CheckCircle2, Circle, Clock, AlertCircle } from 'lucide-react';
-import { db } from '../firebase';
+import { db, auth } from '../firebase';
 import { collection, onSnapshot, addDoc, deleteDoc, doc, setDoc, query, orderBy } from 'firebase/firestore';
 
 export default function WeeklyTaskList() {
@@ -17,6 +17,7 @@ export default function WeeklyTaskList() {
   const [status, setStatus] = useState<TaskStatus>('Chưa làm');
 
   useEffect(() => {
+    if (!auth.currentUser) return;
     const q = query(collection(db, 'weekly_tasks'), orderBy('deadline', 'asc'));
     const unsubscribe = onSnapshot(q, (snapshot) => {
       setTasks(snapshot.docs.map(doc => ({ ...doc.data(), id: doc.id } as WeeklyTask)));

@@ -1,7 +1,7 @@
 import React, { useState, useEffect } from 'react';
 import { ArrowLeft, Plus, Search, Edit2, Trash2, Activity, Save, X, AlertCircle, Phone, User, Calendar, FileText } from 'lucide-react';
 import { format, parseISO } from 'date-fns';
-import { db } from '../firebase';
+import { db, auth } from '../firebase';
 import { collection, onSnapshot, addDoc, deleteDoc, doc, setDoc, query, orderBy } from 'firebase/firestore';
 
 export type TestStatus = 'Chưa trả' | 'Đã trả';
@@ -42,6 +42,7 @@ export default function DelayedTestResultManagement({ onBack }: DelayedTestResul
   const [editingRecord, setEditingRecord] = useState<DelayedTestRecord | null>(null);
 
   useEffect(() => {
+    if (!auth.currentUser) return;
     const q = query(collection(db, 'delayed_test_records'), orderBy('createdAt', 'desc'));
     const unsubscribe = onSnapshot(q, (snapshot) => {
       setRecords(snapshot.docs.map(doc => ({ ...doc.data(), id: doc.id } as DelayedTestRecord)));

@@ -41,6 +41,7 @@ export function SettingsProvider({ children }: { children: React.ReactNode }) {
 
     const settingsRef = doc(db, 'app_settings', 'settings');
     const unsubscribe = onSnapshot(settingsRef, (docSnap) => {
+      console.log("Settings Snapshot - User:", auth.currentUser ? auth.currentUser.uid : "null");
       if (docSnap.exists()) {
         const data = docSnap.data();
         if (data.departments) setDepartments(data.departments);

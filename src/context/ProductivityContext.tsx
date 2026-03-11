@@ -29,36 +29,42 @@ export const ProductivityProvider: React.FC<{ children: React.ReactNode }> = ({ 
   });
   const [avgTreatmentDays, setAvgTreatmentDaysState] = useState<number>(7);
 
+  const [isAuthReady, setIsAuthReady] = useState(false);
+
   useEffect(() => {
     const unsubscribe = auth.onAuthStateChanged((user) => {
-      if (user) {
-        const unsubDuty = onSnapshot(collection(db, 'daily_duty_reports'), (snapshot) => {
-          setDutyReportsState(snapshot.docs.map(d => d.data() as DailyDutyReport));
-        });
+      setIsAuthReady(!!user);
+    });
+    return () => unsubscribe();
+  }, []);
 
-        const unsubStats = onSnapshot(collection(db, 'daily_statistics_reports'), (snapshot) => {
-          setStatsReportsState(snapshot.docs.map(d => d.data() as DailyStatisticsReport));
-        });
+  useEffect(() => {
+    if (!isAuthReady) {
+      setDutyReportsState([]);
+      setStatsReportsState([]);
+      return;
+    }
 
-        const unsubTargets = onSnapshot(doc(db, 'productivity_targets', 'targets'), (docSnap) => {
-          if (docSnap.exists()) {
-            setTargetsState(docSnap.data() as ProductivityTargets);
-          }
-        });
+    const unsubDuty = onSnapshot(collection(db, 'daily_duty_reports'), (snapshot) => {
+      setDutyReportsState(snapshot.docs.map(d => d.data() as DailyDutyReport));
+    });
 
-        return () => {
-          unsubDuty();
-          unsubStats();
-          unsubTargets();
-        };
-      } else {
-        setDutyReportsState([]);
-        setStatsReportsState([]);
+    const unsubStats = onSnapshot(collection(db, 'daily_statistics_reports'), (snapshot) => {
+      setStatsReportsState(snapshot.docs.map(d => d.data() as DailyStatisticsReport));
+    });
+
+    const unsubTargets = onSnapshot(doc(db, 'productivity_targets', 'targets'), (docSnap) => {
+      if (docSnap.exists()) {
+        setTargetsState(docSnap.data() as ProductivityTargets);
       }
     });
 
-    return () => unsubscribe();
-  }, []);
+    return () => {
+      unsubDuty();
+      unsubStats();
+      unsubTargets();
+    };
+  }, [isAuthReady]);
 
   const setDutyReports = async (reports: DailyDutyReport[]) => {
     try {

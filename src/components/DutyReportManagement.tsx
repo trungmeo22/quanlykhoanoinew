@@ -2,7 +2,7 @@ import React, { useState, useEffect, useRef } from 'react';
 import { ArrowLeft, Plus, Search, Edit2, Trash2, Save, X, AlertCircle, FileDown, User, Calendar, PlusCircle, Clock } from 'lucide-react';
 import { format, parseISO, subDays, isAfter } from 'date-fns';
 import html2pdf from 'html2pdf.js';
-import { db } from '../firebase';
+import { db, auth } from '../firebase';
 import { collection, onSnapshot, addDoc, deleteDoc, doc, setDoc, query, orderBy } from 'firebase/firestore';
 
 interface TransferPatient {
@@ -85,6 +85,7 @@ export default function DutyReportManagement({ onBack }: DutyReportManagementPro
   });
 
   useEffect(() => {
+    if (!auth.currentUser) return;
     const q = query(collection(db, 'duty_reports'), orderBy('createdAt', 'desc'));
     const unsubscribe = onSnapshot(q, (snapshot) => {
       setReports(snapshot.docs.map(doc => ({ ...doc.data(), id: doc.id } as DutyReport)));

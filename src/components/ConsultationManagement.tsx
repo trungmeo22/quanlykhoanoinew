@@ -2,7 +2,7 @@ import React, { useState, useMemo, useEffect } from 'react';
 import { Plus, Search, Edit2, Trash2, Calendar, User, Building2, UserCircle, FileText, X, ChevronLeft, AlertCircle } from 'lucide-react';
 import { format, subDays, isWithinInterval, parseISO, startOfDay, endOfDay } from 'date-fns';
 import { useSettings } from '../context/SettingsContext';
-import { db } from '../firebase';
+import { db, auth } from '../firebase';
 import { collection, onSnapshot, addDoc, deleteDoc, doc, setDoc, query, orderBy } from 'firebase/firestore';
 
 interface Consultation {
@@ -37,6 +37,7 @@ export default function ConsultationManagement({ onBack }: { onBack: () => void 
   });
 
   useEffect(() => {
+    if (!auth.currentUser) return;
     const q = query(collection(db, 'consultations'), orderBy('date', 'desc'));
     const unsubscribe = onSnapshot(q, (snapshot) => {
       setConsultations(snapshot.docs.map(doc => ({ ...doc.data(), id: doc.id } as Consultation)));

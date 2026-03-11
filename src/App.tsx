@@ -29,6 +29,7 @@ function AppContent() {
 
   useEffect(() => {
     const unsubscribe = onAuthStateChanged(auth, (user) => {
+      console.log("Auth State Changed - User:", user ? user.uid : "null");
       setIsAuthenticated(!!user);
       setLoading(false);
     });

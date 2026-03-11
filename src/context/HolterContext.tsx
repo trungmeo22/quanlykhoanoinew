@@ -16,35 +16,41 @@ export function HolterProvider({ children }: { children: React.ReactNode }) {
   const [haRecords, setHaRecords] = useState<HolterRecord[]>([]);
   const [ecgRecords, setEcgRecords] = useState<HolterRecord[]>([]);
 
+  const [isAuthReady, setIsAuthReady] = useState(false);
+
   useEffect(() => {
     const unsubscribe = auth.onAuthStateChanged((user) => {
-      if (user) {
-        const haQuery = query(collection(db, 'holter_records'), where('type', '==', 'HA'));
-        const unsubscribeHa = onSnapshot(haQuery, (snapshot) => {
-          setHaRecords(snapshot.docs.map(d => ({ ...d.data(), id: d.id } as HolterRecord)));
-        }, (error) => {
-          console.error("Error fetching HA records:", error);
-        });
-
-        const ecgQuery = query(collection(db, 'holter_records'), where('type', '==', 'ECG'));
-        const unsubscribeEcg = onSnapshot(ecgQuery, (snapshot) => {
-          setEcgRecords(snapshot.docs.map(d => ({ ...d.data(), id: d.id } as HolterRecord)));
-        }, (error) => {
-          console.error("Error fetching ECG records:", error);
-        });
-
-        return () => {
-          unsubscribeHa();
-          unsubscribeEcg();
-        };
-      } else {
-        setHaRecords([]);
-        setEcgRecords([]);
-      }
+      setIsAuthReady(!!user);
     });
-
     return () => unsubscribe();
   }, []);
+
+  useEffect(() => {
+    if (!isAuthReady) {
+      setHaRecords([]);
+      setEcgRecords([]);
+      return;
+    }
+
+    const haQuery = query(collection(db, 'holter_records'), where('type', '==', 'HA'));
+    const unsubscribeHa = onSnapshot(haQuery, (snapshot) => {
+      setHaRecords(snapshot.docs.map(d => ({ ...d.data(), id: d.id } as HolterRecord)));
+    }, (error) => {
+      console.error("Error fetching HA records:", error);
+    });
+
+    const ecgQuery = query(collection(db, 'holter_records'), where('type', '==', 'ECG'));
+    const unsubscribeEcg = onSnapshot(ecgQuery, (snapshot) => {
+      setEcgRecords(snapshot.docs.map(d => ({ ...d.data(), id: d.id } as HolterRecord)));
+    }, (error) => {
+      console.error("Error fetching ECG records:", error);
+    });
+
+    return () => {
+      unsubscribeHa();
+      unsubscribeEcg();
+    };
+  }, [isAuthReady]);
   
   return (
     <HolterContext.Provider value={{ haRecords, setHaRecords, ecgRecords, setEcgRecords }}>
