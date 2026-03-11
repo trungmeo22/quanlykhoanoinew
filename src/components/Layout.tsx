@@ -6,9 +6,10 @@ interface LayoutProps {
   onLogout: () => void;
   currentView: string;
   setCurrentView: (view: string) => void;
+  mainRef?: React.RefObject<HTMLElement>;
 }
 
-export default function Layout({ children, onLogout, currentView, setCurrentView }: LayoutProps) {
+export default function Layout({ children, onLogout, currentView, setCurrentView, mainRef }: LayoutProps) {
   const [isSidebarOpen, setIsSidebarOpen] = useState(true);
   const [isMobileMenuOpen, setIsMobileMenuOpen] = useState(false);
 
@@ -26,7 +27,7 @@ export default function Layout({ children, onLogout, currentView, setCurrentView
   };
 
   return (
-    <div className="min-h-screen bg-gray-100 dark:bg-gray-900 flex">
+    <div className="h-screen bg-gray-100 dark:bg-gray-900 flex overflow-hidden">
       {/* Sidebar */}
       <div
         className={`${
@@ -106,7 +107,7 @@ export default function Layout({ children, onLogout, currentView, setCurrentView
           </button>
           <span className="ml-4 text-xl font-bold text-gray-900 dark:text-white md:hidden">Khoa Nội</span>
         </header>
-        <main className="flex-1 overflow-y-auto p-4 md:p-8">
+        <main ref={mainRef} className="flex-1 overflow-y-auto p-4 md:p-8">
           {children}
         </main>
       </div>

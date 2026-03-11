@@ -26,6 +26,68 @@ function AppContent() {
   const [isAuthenticated, setIsAuthenticated] = useState(false);
   const [loading, setLoading] = useState(true);
   const [currentView, setCurrentView] = useState('dashboard');
+  const dashboardScrollPos = React.useRef(0);
+  const mainRef = React.useRef<HTMLElement>(null);
+
+  // Track scroll position continuously
+  useEffect(() => {
+    const mainElement = mainRef.current;
+    if (!mainElement) return;
+
+    const handleScroll = () => {
+      if (currentView === 'dashboard') {
+        dashboardScrollPos.current = mainElement.scrollTop;
+      }
+    };
+
+    mainElement.addEventListener('scroll', handleScroll, { passive: true });
+    return () => mainElement.removeEventListener('scroll', handleScroll);
+  }, [currentView]);
+
+  // Apply scroll position when view changes
+  React.useLayoutEffect(() => {
+    const mainElement = mainRef.current;
+    if (!mainElement) return;
+
+    if (currentView === 'dashboard') {
+      // Restore dashboard scroll
+      mainElement.scrollTop = dashboardScrollPos.current;
+
+      // Use a MutationObserver to re-apply scroll position if content loads asynchronously
+      // and expands the scrollHeight after the initial render.
+      const observer = new MutationObserver(() => {
+        // If the scrollHeight is now large enough to accommodate the saved position,
+        // re-apply it and disconnect the observer to avoid fighting user scrolls.
+        if (mainElement.scrollHeight >= dashboardScrollPos.current + mainElement.clientHeight) {
+          mainElement.scrollTop = dashboardScrollPos.current;
+          observer.disconnect();
+        } else {
+          // If it's not large enough yet, just set it to the max possible for now
+          mainElement.scrollTop = dashboardScrollPos.current;
+        }
+      });
+
+      observer.observe(mainElement, {
+        childList: true,
+        subtree: true,
+        characterData: true
+      });
+
+      // Disconnect the observer after a reasonable time (e.g., 500ms)
+      // assuming all initial data fetching completes within this window.
+      const timeoutId = setTimeout(() => {
+        observer.disconnect();
+      }, 500);
+
+      return () => {
+        observer.disconnect();
+        clearTimeout(timeoutId);
+      };
+    } else {
+      // Scroll to top for functional pages
+      mainElement.scrollTop = 0;
+    }
+  }, [currentView]);
 
   useEffect(() => {
     const unsubscribe = onAuthStateChanged(auth, (user) => {
@@ -89,6 +151,7 @@ function AppContent() {
 
   return (
     <Layout 
+      mainRef={mainRef}
       onLogout={handleLogout} 
       currentView={currentView}
       setCurrentView={setCurrentView}
