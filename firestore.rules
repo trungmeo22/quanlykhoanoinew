@@ -87,5 +87,9 @@ service cloud.firestore {
     match /user_settings/{userId} {
       allow read, write: if isOwner(userId);
     }
+
+    match /daily_vital_signs/{id} {
+      allow read, write: if isAuthenticated();
+    }
   }
 }

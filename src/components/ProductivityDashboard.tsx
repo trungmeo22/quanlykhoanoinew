@@ -235,10 +235,8 @@ export default function ProductivityDashboard() {
         <button onClick={() => setIsTargetsFormOpen(true)} className="px-6 py-3 bg-gray-200 dark:bg-gray-700 text-gray-800 dark:text-gray-200 rounded-xl font-bold">Mục tiêu</button>
       </div>
 
-      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+      <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
         <StatCard title="Bệnh nhân còn" value={currentStats.remaining} icon={Users} colorClass="bg-primary-500" />
-        <StatCard title="Bệnh nhân vào" value={currentStats.in} icon={Plus} colorClass="bg-primary-500" />
-        <StatCard title="Bệnh nhân ra" value={currentStats.out} icon={UserMinus} colorClass="bg-primary-500" />
         <StatCard title="Ngày ĐT TB" value={avgTreatmentDays} icon={Activity} colorClass="bg-primary-500" onClick={() => setIsAvgDaysFormOpen(true)} />
       </div>
 
@@ -538,11 +536,23 @@ export default function ProductivityDashboard() {
         <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-gray-900/50 backdrop-blur-sm">
           <div className="bg-white dark:bg-gray-800 rounded-2xl shadow-xl w-full max-w-sm p-6">
             <h2 className="text-xl font-bold mb-4">Số ngày điều trị TB</h2>
-            <form onSubmit={(e) => { e.preventDefault(); setIsAvgDaysFormOpen(false); }}>
-              <input type="number" defaultValue={avgTreatmentDays} className="w-full p-2 mb-4 border rounded" />
+            <form onSubmit={(e) => { 
+              e.preventDefault(); 
+              const formData = new FormData(e.currentTarget);
+              const val = parseFloat(formData.get('avgDays') as string) || 0;
+              setAvgTreatmentDays(val);
+              setIsAvgDaysFormOpen(false); 
+            }}>
+              <input 
+                name="avgDays"
+                type="number" 
+                step="0.1"
+                defaultValue={avgTreatmentDays} 
+                className="w-full p-2 mb-4 border rounded dark:bg-gray-700 dark:border-gray-600 dark:text-white" 
+              />
               <div className="flex justify-end gap-2">
-                <button type="button" onClick={() => setIsAvgDaysFormOpen(false)} className="px-4 py-2 bg-gray-200 rounded">Hủy</button>
-                <button type="submit" className="px-4 py-2 bg-primary-600 text-white rounded">Lưu</button>
+                <button type="button" onClick={() => setIsAvgDaysFormOpen(false)} className="px-4 py-2 bg-gray-200 dark:bg-gray-700 dark:text-gray-200 rounded-xl">Hủy</button>
+                <button type="submit" className="px-4 py-2 bg-primary-600 text-white rounded-xl font-bold">Lưu</button>
               </div>
             </form>
           </div>

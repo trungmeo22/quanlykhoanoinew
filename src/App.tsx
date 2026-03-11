@@ -14,7 +14,7 @@ import ConsultationManagement from './components/ConsultationManagement';
 import HolterHAManagement from './components/HolterHAManagement';
 import HolterECGManagement from './components/HolterECGManagement';
 import BloodGlucoseManagement from './components/BloodGlucoseManagement';
-import VitalSignsManagement from './components/VitalSignsManagement';
+import DailyVitalSignsManagement from './components/DailyVitalSignsManagement';
 import NewVitalSignsManagement from './components/NewVitalSignsManagement';
 import DischargeManagement from './components/DischargeManagement';
 import DelayedTestResultManagement from './components/DelayedTestResultManagement';
@@ -135,7 +135,7 @@ function AppContent() {
       case 'duonghuyet':
         return <BloodGlucoseManagement onBack={() => setCurrentView('dashboard')} />;
       case 'dhst-ngay':
-        return <VitalSignsManagement onBack={() => setCurrentView('dashboard')} />;
+        return <DailyVitalSignsManagement onBack={() => setCurrentView('dashboard')} />;
       case 'dhst-moi':
         return <NewVitalSignsManagement onBack={() => setCurrentView('dashboard')} />;
       case 'ravien':

@@ -116,3 +116,17 @@ export interface ErrorReport {
   responsibility: 'Bác sĩ' | 'Điều dưỡng' | 'Khác';
   created_at: string; // ISO string
 }
+
+export interface DailyVitalSign {
+  id: string;
+  patientName: string;
+  room: string;
+  pulse: string;
+  bloodPressure: string;
+  temperature: string;
+  spo2: string;
+  note: string;
+  time: string; // HH:mm
+  timestamp: string; // ISO string for sorting
+  date: string; // YYYY-MM-DD for grouping
+}
