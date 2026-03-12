@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useMemo } from 'react';
+import React, { useState, useEffect, useMemo, useCallback } from 'react';
 import { 
   Plus, ArrowLeft, Save, Trash2, Edit2, 
   Search, Calendar, User, Hash, Activity, 
@@ -12,6 +12,7 @@ import {
 } from 'firebase/firestore';
 import { format, parseISO, startOfDay } from 'date-fns';
 import { DailyVitalSign } from '../types';
+import { useNavigation } from '../context/NavigationContext';
 
 interface DailyVitalSignsManagementProps {
   onBack: () => void;
@@ -29,6 +30,7 @@ interface VitalSignForm {
 }
 
 export default function DailyVitalSignsManagement({ onBack }: DailyVitalSignsManagementProps) {
+  const { registerSaveDraft, unregisterSaveDraft } = useNavigation();
   const [records, setRecords] = useState<DailyVitalSign[]>([]);
   const [showForm, setShowForm] = useState(false);
   const [editingSession, setEditingSession] = useState<{ date: string, time: string } | null>(null);
@@ -39,6 +41,41 @@ export default function DailyVitalSignsManagement({ onBack }: DailyVitalSignsMan
   ]);
   const [searchTerm, setSearchTerm] = useState('');
   const [isSaving, setIsSaving] = useState(false);
+
+  // Load draft on mount
+  useEffect(() => {
+    const draft = localStorage.getItem('draft_dhst_ngay');
+    if (draft) {
+      try {
+        const { formDataList: draftList, sessionTime: draftTime, sessionDate: draftDate } = JSON.parse(draft);
+        setFormDataList(draftList);
+        setSessionTime(draftTime);
+        setSessionDate(draftDate);
+        setShowForm(true);
+      } catch (e) {
+        console.error("Failed to parse draft", e);
+      }
+    }
+  }, []);
+
+  const saveDraft = useCallback(async () => {
+    const draftData = {
+      formDataList,
+      sessionTime,
+      sessionDate
+    };
+    localStorage.setItem('draft_dhst_ngay', JSON.stringify(draftData));
+  }, [formDataList, sessionTime, sessionDate]);
+
+  const isDirty = useCallback(() => {
+    if (!showForm) return false;
+    return formDataList.some(f => f.patientName || f.room || f.pulse || f.bloodPressure || f.temperature || f.spo2 || f.note);
+  }, [formDataList, showForm]);
+
+  useEffect(() => {
+    registerSaveDraft('dhst-ngay', saveDraft, isDirty);
+    return () => unregisterSaveDraft('dhst-ngay');
+  }, [registerSaveDraft, unregisterSaveDraft, saveDraft, isDirty]);
 
   useEffect(() => {
     const q = query(collection(db, 'daily_vital_signs'), orderBy('timestamp', 'desc'));
@@ -128,6 +165,7 @@ export default function DailyVitalSignsManagement({ onBack }: DailyVitalSignsMan
       }
 
       await batch.commit();
+      localStorage.removeItem('draft_dhst_ngay');
 
       setShowForm(false);
       setEditingSession(null);

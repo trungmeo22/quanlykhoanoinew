@@ -1,10 +1,11 @@
-import React, { useState, useEffect, useRef } from 'react';
+import React, { useState, useEffect, useRef, useCallback } from 'react';
 import { ArrowLeft, Plus, Search, Edit2, Trash2, Save, X, AlertCircle, FileDown, User, Calendar, PlusCircle, Clock } from 'lucide-react';
 import { format, parseISO, subDays, isAfter } from 'date-fns';
 import html2pdf from 'html2pdf.js';
 import { db, auth } from '../firebase';
 import { collection, onSnapshot, addDoc, deleteDoc, doc, setDoc, query, orderBy } from 'firebase/firestore';
 import { DutyReport, TransferPatient, ProgressPatient, NewPatient, PatientEvent } from '../types';
+import { useNavigation } from '../context/NavigationContext';
 
 interface DutyReportManagementProps {
   onBack: () => void;
@@ -13,6 +14,7 @@ interface DutyReportManagementProps {
 const DEFAULT_OTHER_ISSUES = "An ninh trật tự ổn định, tài sản khoa phòng đầy đủ";
 
 export default function DutyReportManagement({ onBack }: DutyReportManagementProps) {
+  const { registerSaveDraft, unregisterSaveDraft } = useNavigation();
   const [reports, setReports] = useState<DutyReport[]>([]);
   const [searchTerm, setSearchTerm] = useState('');
   const [showForm, setShowForm] = useState(false);
@@ -34,6 +36,34 @@ export default function DutyReportManagement({ onBack }: DutyReportManagementPro
     otherIssues: DEFAULT_OTHER_ISSUES,
     signature: ''
   });
+
+  // Load draft on mount
+  useEffect(() => {
+    const draft = localStorage.getItem('draft_baocaotruc');
+    if (draft) {
+      try {
+        const draftData = JSON.parse(draft);
+        setFormData(draftData);
+        setShowForm(true);
+      } catch (e) {
+        console.error("Failed to parse draft", e);
+      }
+    }
+  }, []);
+
+  const saveDraft = useCallback(async () => {
+    localStorage.setItem('draft_baocaotruc', JSON.stringify(formData));
+  }, [formData]);
+
+  const isDirty = useCallback(() => {
+    if (!showForm) return false;
+    return !!(formData.doctor || formData.nurses || formData.transferPatients?.length || formData.progressPatients?.length || formData.newPatients?.length);
+  }, [formData, showForm]);
+
+  useEffect(() => {
+    registerSaveDraft('baocaotruc', saveDraft, isDirty);
+    return () => unregisterSaveDraft('baocaotruc');
+  }, [registerSaveDraft, unregisterSaveDraft, saveDraft, isDirty]);
 
   useEffect(() => {
     if (!auth.currentUser) return;
@@ -81,6 +111,7 @@ export default function DutyReportManagement({ onBack }: DutyReportManagementPro
         await addDoc(collection(db, 'duty_reports'), newReport);
       }
       
+      localStorage.removeItem('draft_baocaotruc');
       setShowForm(false);
       resetForm();
     } catch (error) {

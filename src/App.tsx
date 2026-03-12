@@ -4,6 +4,7 @@ import { SettingsProvider } from './context/SettingsContext';
 import { HolterProvider } from './context/HolterContext';
 import { ProductivityProvider } from './context/ProductivityContext';
 import { ErrorProvider } from './context/ErrorContext';
+import { NavigationProvider, useNavigation } from './context/NavigationContext';
 import Login from './components/Login';
 import Layout from './components/Layout';
 import Dashboard from './components/Dashboard';
@@ -23,9 +24,9 @@ import { auth } from './firebase';
 import { onAuthStateChanged, signOut } from 'firebase/auth';
 
 function AppContent() {
+  const { currentView, setCurrentView, goBack } = useNavigation();
   const [isAuthenticated, setIsAuthenticated] = useState(false);
   const [loading, setLoading] = useState(true);
-  const [currentView, setCurrentView] = useState('dashboard');
   const dashboardScrollPos = React.useRef(0);
   const mainRef = React.useRef<HTMLElement>(null);
 
@@ -127,23 +128,23 @@ function AppContent() {
       case 'settings':
         return <Settings />;
       case 'hoichan':
-        return <ConsultationManagement onBack={() => setCurrentView('dashboard')} />;
+        return <ConsultationManagement onBack={goBack} />;
       case 'holter-ha':
-        return <HolterHAManagement onBack={() => setCurrentView('dashboard')} />;
+        return <HolterHAManagement onBack={goBack} />;
       case 'holter-ecg':
-        return <HolterECGManagement onBack={() => setCurrentView('dashboard')} />;
+        return <HolterECGManagement onBack={goBack} />;
       case 'duonghuyet':
-        return <BloodGlucoseManagement onBack={() => setCurrentView('dashboard')} />;
+        return <BloodGlucoseManagement onBack={goBack} />;
       case 'dhst-ngay':
-        return <DailyVitalSignsManagement onBack={() => setCurrentView('dashboard')} />;
+        return <DailyVitalSignsManagement onBack={goBack} />;
       case 'dhst-moi':
-        return <NewVitalSignsManagement onBack={() => setCurrentView('dashboard')} />;
+        return <NewVitalSignsManagement onBack={goBack} />;
       case 'ravien':
-        return <DischargeManagement onBack={() => setCurrentView('dashboard')} />;
+        return <DischargeManagement onBack={goBack} />;
       case 'cls':
-        return <DelayedTestResultManagement onBack={() => setCurrentView('dashboard')} />;
+        return <DelayedTestResultManagement onBack={goBack} />;
       case 'baocaotruc':
-        return <DutyReportManagement onBack={() => setCurrentView('dashboard')} />;
+        return <DutyReportManagement onBack={goBack} />;
       default:
         return <Dashboard setCurrentView={setCurrentView} />;
     }
@@ -168,7 +169,9 @@ export default function App() {
         <HolterProvider>
           <ProductivityProvider>
             <ErrorProvider>
-              <AppContent />
+              <NavigationProvider initialView="dashboard">
+                <AppContent />
+              </NavigationProvider>
             </ErrorProvider>
           </ProductivityProvider>
         </HolterProvider>
