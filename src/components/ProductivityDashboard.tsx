@@ -1,5 +1,5 @@
 import React, { useState, useMemo } from 'react';
-import { BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip, Legend, ResponsiveContainer, LineChart, Line, PieChart, Pie, Cell } from 'recharts';
+import { ComposedChart, BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip, Legend, ResponsiveContainer, Line, PieChart, Pie, Cell } from 'recharts';
 import { Users, UserMinus, Activity, AlertTriangle, Plus, Edit2, Settings, Trash2, Save, X, Calendar } from 'lucide-react';
 import { useProductivity } from '../context/ProductivityContext';
 import { useHolter } from '../context/HolterContext';
@@ -244,7 +244,7 @@ export default function ProductivityDashboard() {
         <div className="bg-white dark:bg-gray-800 p-6 rounded-2xl shadow-sm border border-gray-100 dark:border-gray-700">
           <h3 className="text-lg font-semibold text-gray-800 dark:text-gray-200 mb-4">Hoạt động bệnh nhân</h3>
           <ResponsiveContainer width="100%" height={300}>
-            <BarChart data={chartData}>
+            <ComposedChart data={chartData}>
               <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="#f0f0f0" />
               <XAxis dataKey="name" axisLine={false} tickLine={false} />
               <YAxis axisLine={false} tickLine={false} />
@@ -254,9 +254,9 @@ export default function ProductivityDashboard() {
               />
               <Legend verticalAlign="top" align="right" iconType="circle" />
               <Bar dataKey="patientRemaining" name="Bệnh còn" fill="var(--primary-500)" radius={[4, 4, 0, 0]} />
-              <Bar dataKey="patientIn" name="Bệnh vào" fill="var(--primary-400)" radius={[4, 4, 0, 0]} />
-              <Bar dataKey="patientOut" name="Bệnh ra" fill="var(--primary-300)" radius={[4, 4, 0, 0]} />
-            </BarChart>
+              <Line type="monotone" dataKey="patientIn" name="Bệnh vào" stroke="#10b981" strokeWidth={2} dot={{ r: 4 }} activeDot={{ r: 6 }} />
+              <Line type="monotone" dataKey="patientOut" name="Bệnh ra" stroke="#f59e0b" strokeWidth={2} dot={{ r: 4 }} activeDot={{ r: 6 }} />
+            </ComposedChart>
           </ResponsiveContainer>
         </div>
         <div className="bg-white dark:bg-gray-800 p-6 rounded-2xl shadow-sm border border-gray-100 dark:border-gray-700 flex flex-col items-center">
