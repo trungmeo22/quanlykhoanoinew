@@ -10,7 +10,7 @@ const svg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 800 800" width
     
     <!-- Heart above I -->
     <!-- Positioned exactly above the "I" in "NỘI" (center of I is ~731.7) -->
-    <path d="M 0 -5 C -10 -15, -20 -5, -20 5 C -20 15, 0 30, 0 30 C 0 30, 20 15, 20 5 C 20 -5, 10 -15, 0 -5 Z" fill="#E53935" transform="translate(731.7, 230) scale(0.9)"/>
+    <path d="M 0 -5 C -10 -15, -20 -5, -20 5 C -20 15, 0 30, 0 30 C 0 30, 20 15, 20 5 C 20 -5, 10 -15, 0 -5 Z" fill="#E53935" transform="translate(709.18, 230) scale(0.9)"/>
     
     <!-- TỔNG HỢP -->
     <path d="${paths.path2}"/>

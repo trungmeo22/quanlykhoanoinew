@@ -1,7 +1,7 @@
 const opentype = require('opentype.js');
 const fs = require('fs');
 
-opentype.load('Inter-Bold.woff', function(err, font) {
+opentype.load('Roboto-Bold.ttf', function(err, font) {
     if (err) {
         console.error('Font could not be loaded: ' + err);
     } else {
