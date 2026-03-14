@@ -40,8 +40,8 @@ export default function Login({ onLogin }: LoginProps) {
     <div className="min-h-screen flex items-center justify-center bg-gray-50 dark:bg-gray-900 p-4">
       <div className="max-w-md w-full bg-white dark:bg-gray-800 rounded-2xl shadow-xl p-8 space-y-6">
         <div className="text-center">
-          <div className="mx-auto h-16 w-16 bg-blue-100 dark:bg-blue-900 rounded-full flex items-center justify-center mb-4">
-            <Stethoscope className="h-8 w-8 text-blue-600 dark:text-blue-400" />
+          <div className="mx-auto h-24 w-24 mb-4 flex items-center justify-center">
+            <img src="/logo.svg" alt="Logo Khoa Nội" className="h-full w-full object-contain" />
           </div>
           <h1 className="text-2xl font-bold text-gray-900 dark:text-white">Hệ Thống Quản Lý</h1>
           <p className="text-gray-500 dark:text-gray-400 mt-2">Khoa Nội Tổng Hợp</p>

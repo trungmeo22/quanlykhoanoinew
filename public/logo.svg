@@ -1,0 +1,14 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 800 800" width="800" height="800">
+  <rect width="800" height="800" fill="#ffffff"/>
+  <g text-anchor="middle" font-family="system-ui, -apple-system, sans-serif" font-weight="bold" fill="#2E7D32">
+    <text x="400" y="360" font-size="140" letter-spacing="2">KHOA NỘI</text>
+    <!-- Heart above I -->
+    <!-- Positioned exactly above the "I" in "NỘI" -->
+    <path d="M 0 -5 C -10 -15, -20 -5, -20 5 C -20 15, 0 30, 0 30 C 0 30, 20 15, 20 5 C 20 -5, 10 -15, 0 -5 Z" fill="#E53935" transform="translate(733,230) scale(0.9)"/>
+    
+    <text x="400" y="500" font-size="140" letter-spacing="2">TỔNG HỢP</text>
+    
+    <text x="400" y="600" font-size="45" letter-spacing="1">BỆNH VIỆN HỮU NGHỊ ĐA KHOA</text>
+    <text x="400" y="660" font-size="45" letter-spacing="1">NGHỆ AN - GIAI ĐOẠN 2</text>
+  </g>
+</svg>

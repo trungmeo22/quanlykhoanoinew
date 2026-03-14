@@ -16,17 +16,17 @@ export default defineConfig(({mode}) => {
           maximumFileSizeToCacheInBytes: 5 * 1024 * 1024,
         },
         manifest: {
-          name: 'Medical App',
-          short_name: 'MedApp',
-          description: 'Medical management application',
-          theme_color: '#3b82f6',
+          name: 'Quản lý khoa Nội',
+          short_name: 'Khoa Nội',
+          description: 'Ứng dụng quản lý khoa nội bệnh viện',
+          theme_color: '#1e7b44',
           background_color: '#ffffff',
           display: 'standalone',
           start_url: '/',
           id: '/',
           icons: [
             {
-              src: 'icon.svg',
+              src: 'logo.svg',
               sizes: '512x512',
               type: 'image/svg+xml',
               purpose: 'any maskable'
