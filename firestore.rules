@@ -91,5 +91,9 @@ service cloud.firestore {
     match /daily_vital_signs/{id} {
       allow read, write: if isAuthenticated();
     }
+
+    match /critical_patients/{id} {
+      allow read, write: if isAuthenticated();
+    }
   }
 }

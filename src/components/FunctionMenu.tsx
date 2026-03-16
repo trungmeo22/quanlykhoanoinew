@@ -1,7 +1,7 @@
 import React from 'react';
 import { 
   Users, UserMinus, Activity, ClipboardList, 
-  HeartPulse, Droplet, FileText, CalendarClock, CalendarDays 
+  HeartPulse, Droplet, FileText, CalendarClock, AlertCircle 
 } from 'lucide-react';
 
 const MENU_ITEMS = [
@@ -14,7 +14,7 @@ const MENU_ITEMS = [
   { id: 'duonghuyet', label: 'Báo đường huyết', icon: Droplet, color: 'bg-cyan-500' },
   { id: 'cls', label: 'Báo CLS trả sau', icon: FileText, color: 'bg-violet-500' },
   { id: 'baocaotruc', label: 'Báo cáo trực', icon: CalendarClock, color: 'bg-fuchsia-500' },
-  { id: 'congviectuan', label: 'Báo công việc tuần', icon: CalendarDays, color: 'bg-teal-500' },
+  { id: 'benhnang', label: 'List bệnh nặng', icon: AlertCircle, color: 'bg-red-600' },
 ];
 
 interface FunctionMenuProps {

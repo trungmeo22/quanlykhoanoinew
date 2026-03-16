@@ -131,3 +131,14 @@ export interface DailyVitalSign {
   timestamp: string; // ISO string for sorting
   date: string; // YYYY-MM-DD for grouping
 }
+
+export interface CriticalPatient {
+  id: string;
+  patientName: string;
+  age: string;
+  room: string;
+  doctor: string;
+  diagnosis: string;
+  note: string;
+  createdAt: string; // ISO string for sorting
+}

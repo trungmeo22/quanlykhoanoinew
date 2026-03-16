@@ -20,6 +20,7 @@ import NewVitalSignsManagement from './components/NewVitalSignsManagement';
 import DischargeManagement from './components/DischargeManagement';
 import DelayedTestResultManagement from './components/DelayedTestResultManagement';
 import DutyReportManagement from './components/DutyReportManagement';
+import CriticalPatientsManagement from './components/CriticalPatientsManagement';
 import { auth } from './firebase';
 import { onAuthStateChanged, signOut } from 'firebase/auth';
 
@@ -145,6 +146,8 @@ function AppContent() {
         return <DelayedTestResultManagement onBack={goBack} />;
       case 'baocaotruc':
         return <DutyReportManagement onBack={goBack} />;
+      case 'benhnang':
+        return <CriticalPatientsManagement onBack={goBack} />;
       default:
         return <Dashboard setCurrentView={setCurrentView} />;
     }

@@ -262,6 +262,22 @@
         "date": { "type": "string", "format": "date" }
       },
       "required": ["id", "patientName", "room", "timestamp", "date"]
+    },
+    "CriticalPatient": {
+      "title": "CriticalPatient",
+      "description": "A critical patient needing close monitoring",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string" },
+        "patientName": { "type": "string" },
+        "age": { "type": "string" },
+        "room": { "type": "string" },
+        "doctor": { "type": "string" },
+        "diagnosis": { "type": "string" },
+        "note": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "patientName", "age", "room", "doctor", "diagnosis", "createdAt"]
     }
   },
   "firestore": {
@@ -282,6 +298,7 @@
     "/new_vs_records/{recordId}": { "schema": { "$ref": "NewVitalSignRecord" }, "description": "New vital sign records" },
     "/app_settings/settings": { "schema": { "$ref": "AppSettings" }, "description": "Application settings" },
     "/user_settings/{userId}": { "schema": { "$ref": "UserSettings" }, "description": "User specific settings" },
-    "/daily_vital_signs/{id}": { "schema": { "$ref": "DailyVitalSign" }, "description": "Daily vital sign measurements" }
+    "/daily_vital_signs/{id}": { "schema": { "$ref": "DailyVitalSign" }, "description": "Daily vital sign measurements" },
+    "/critical_patients/{id}": { "schema": { "$ref": "CriticalPatient" }, "description": "Critical patients" }
   }
 }
