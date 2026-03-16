@@ -285,7 +285,7 @@ export default function DailyVitalSignsManagement({ onBack }: DailyVitalSignsMan
         </div>
       </div>
 
-      <div className="max-w-3xl mx-auto px-2 py-4">
+      <div className="max-w-7xl mx-auto px-2 py-4">
         {showForm ? (
           <div className="space-y-4 animate-in slide-in-from-bottom-4 duration-300">
             <div className="flex items-center justify-between px-2">
@@ -486,39 +486,65 @@ export default function DailyVitalSignsManagement({ onBack }: DailyVitalSignsMan
                         </div>
                         <div className="bg-white dark:bg-gray-800 rounded-xl shadow-sm border border-gray-100 dark:border-gray-700 divide-y divide-gray-50 dark:divide-gray-700/50 overflow-hidden">
                           {sessionRecords.map((record) => (
-                            <div key={record.id} className="p-1 flex items-center justify-between group">
-                              <div className="flex-1 min-w-0 px-1">
-                                <div className="flex items-baseline gap-1.5">
-                                  <span className="text-sm font-bold text-gray-900 dark:text-white truncate">
+                            <div key={record.id} className="p-2 relative group">
+                              <div className="flex justify-between items-start mb-1.5 pr-8">
+                                <div className="flex items-baseline gap-1.5 min-w-0">
+                                  <span className="text-[13px] font-bold text-gray-900 dark:text-white truncate">
                                     {record.patientName}
                                   </span>
-                                  <span className="text-[12px] font-medium text-primary-600 dark:text-primary-400 bg-primary-50 dark:bg-primary-900/30 px-1 rounded">
+                                  <span className="text-[10px] font-medium text-primary-600 dark:text-primary-400 bg-primary-50 dark:bg-primary-900/30 px-1 rounded whitespace-nowrap">
                                     {record.room}
                                   </span>
                                 </div>
-                                <div className="flex items-center gap-2 text-[11px] text-gray-600 dark:text-gray-400 mt-0.5">
-                                  <span className="flex items-center"><Activity className="w-2.5 h-2.5 mr-0.5 text-rose-500" />{record.pulse || '--'}</span>
-                                  <span className="text-gray-300 dark:text-gray-700">|</span>
-                                  <span className="flex items-center"><HeartPulse className="w-2.5 h-2.5 mr-0.5 text-blue-500" />{record.bloodPressure || '--'}</span>
-                                  <span className="text-gray-300 dark:text-gray-700">|</span>
-                                  <span className="flex items-center"><Thermometer className="w-2.5 h-2.5 mr-0.5 text-amber-500" />{record.temperature || '--'}</span>
-                                  <span className="text-gray-300 dark:text-gray-700">|</span>
-                                  <span className="flex items-center"><Droplet className="w-2.5 h-2.5 mr-0.5 text-cyan-500" />{record.spo2 || '--'}%</span>
-                                </div>
-                                {record.note && (
-                                  <p className="text-[10px] text-gray-400 italic truncate mt-0.5">
-                                    {record.note}
+                              </div>
+                              
+                              <button 
+                                onClick={() => handleDeleteRecord(record.id)}
+                                className="absolute top-1 right-1 p-1.5 text-gray-400 hover:text-red-500 hover:bg-red-50 dark:hover:bg-red-900/20 rounded transition-colors"
+                                title="Xoá dữ liệu"
+                              >
+                                <Trash2 className="w-3.5 h-3.5" />
+                              </button>
+
+                              <div className="grid grid-cols-4 gap-1">
+                                <div className="flex flex-col items-center justify-center py-1 px-0.5 bg-[#faf6f6] dark:bg-gray-800/50 rounded">
+                                  <p className="text-[9px] text-gray-500 dark:text-gray-400 flex items-center mb-0.5">
+                                    <Activity className="w-2.5 h-2.5 mr-0.5 text-rose-500" /> Mạch
                                   </p>
-                                )}
+                                  <div className="text-[12px] font-semibold text-gray-900 dark:text-white text-center leading-none">
+                                    {record.pulse || '--'}
+                                  </div>
+                                </div>
+                                <div className="flex flex-col items-center justify-center py-1 px-0.5 bg-[#faf6f6] dark:bg-gray-800/50 rounded">
+                                  <p className="text-[9px] text-gray-500 dark:text-gray-400 flex items-center mb-0.5">
+                                    <HeartPulse className="w-2.5 h-2.5 mr-0.5 text-blue-500" /> HA
+                                  </p>
+                                  <div className="text-[12px] font-semibold text-gray-900 dark:text-white text-center leading-none">
+                                    {record.bloodPressure || '--'}
+                                  </div>
+                                </div>
+                                <div className="flex flex-col items-center justify-center py-1 px-0.5 bg-[#faf6f6] dark:bg-gray-800/50 rounded">
+                                  <p className="text-[9px] text-gray-500 dark:text-gray-400 flex items-center mb-0.5">
+                                    <Thermometer className="w-2.5 h-2.5 mr-0.5 text-amber-500" /> N.Độ
+                                  </p>
+                                  <div className="text-[12px] font-semibold text-gray-900 dark:text-white text-center leading-none">
+                                    {record.temperature || '--'}
+                                  </div>
+                                </div>
+                                <div className="flex flex-col items-center justify-center py-1 px-0.5 bg-[#faf6f6] dark:bg-gray-800/50 rounded">
+                                  <p className="text-[9px] text-gray-500 dark:text-gray-400 flex items-center mb-0.5">
+                                    <Droplet className="w-2.5 h-2.5 mr-0.5 text-cyan-500" /> SpO2
+                                  </p>
+                                  <div className="text-[12px] font-semibold text-gray-900 dark:text-white text-center leading-none">
+                                    {record.spo2 ? `${record.spo2}%` : '--'}
+                                  </div>
+                                </div>
                               </div>
-                              <div className="flex items-center gap-0.5 opacity-0 group-hover:opacity-100 transition-opacity">
-                                <button 
-                                  onClick={() => handleDeleteRecord(record.id)}
-                                  className="h-[30px] p-1.5 text-gray-400 hover:text-red-500"
-                                >
-                                  <Trash2 className="w-3.5 h-3.5" />
-                                </button>
-                              </div>
+                              {record.note && (
+                                <p className="text-[10px] text-gray-500 italic mt-1 truncate">
+                                  Ghi chú: {record.note}
+                                </p>
+                              )}
                             </div>
                           ))}
                         </div>
