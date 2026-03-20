@@ -13,11 +13,13 @@ interface SettingsContextType {
   departments: string[];
   addDepartment: (dept: string) => void;
   removeDepartment: (dept: string) => void;
+  updateDepartment: (oldDept: string, newDept: string) => void;
   
   functionFields: Record<string, CustomField[]>;
   addField: (functionId: string, field: CustomField) => void;
   removeField: (functionId: string, fieldId: string) => void;
   updateField: (functionId: string, fieldId: string, field: CustomField) => void;
+  loading: boolean;
 }
 
 const defaultDepartments = ['Khoa Nội', 'Khoa Ngoại', 'Khoa Cấp cứu', 'Khoa ICU', 'Khoa Nhi', 'Khoa Sản'];
@@ -28,10 +30,12 @@ export function SettingsProvider({ children }: { children: React.ReactNode }) {
   const [departments, setDepartments] = useState<string[]>(defaultDepartments);
   const [functionFields, setFunctionFields] = useState<Record<string, CustomField[]>>({});
   const [isAuthReady, setIsAuthReady] = useState(false);
+  const [loading, setLoading] = useState(true);
 
   useEffect(() => {
     const unsubscribe = auth.onAuthStateChanged((user) => {
       setIsAuthReady(!!user);
+      if (!user) setLoading(false);
     });
     return () => unsubscribe();
   }, []);
@@ -41,7 +45,6 @@ export function SettingsProvider({ children }: { children: React.ReactNode }) {
 
     const settingsRef = doc(db, 'app_settings', 'settings');
     const unsubscribe = onSnapshot(settingsRef, (docSnap) => {
-      console.log("Settings Snapshot - User:", auth.currentUser ? auth.currentUser.uid : "null");
       if (docSnap.exists()) {
         const data = docSnap.data();
         if (data.departments) setDepartments(data.departments);
@@ -53,15 +56,17 @@ export function SettingsProvider({ children }: { children: React.ReactNode }) {
           functionFields: {}
         });
       }
+      setLoading(false);
     }, (error) => {
       console.error("Error fetching settings:", error);
+      setLoading(false);
     });
 
     return () => unsubscribe();
   }, [isAuthReady]);
 
   const saveSettings = async (newDepartments: string[], newFunctionFields: Record<string, CustomField[]>) => {
-    if (!isAuthReady) return;
+    if (!isAuthReady || loading) return;
     try {
       await setDoc(doc(db, 'app_settings', 'settings'), {
         departments: newDepartments,
@@ -82,6 +87,12 @@ export function SettingsProvider({ children }: { children: React.ReactNode }) {
 
   const removeDepartment = (dept: string) => {
     const newDepartments = departments.filter(d => d !== dept);
+    setDepartments(newDepartments);
+    saveSettings(newDepartments, functionFields);
+  };
+
+  const updateDepartment = (oldDept: string, newDept: string) => {
+    const newDepartments = departments.map(d => d === oldDept ? newDept : d);
     setDepartments(newDepartments);
     saveSettings(newDepartments, functionFields);
   };
@@ -118,10 +129,12 @@ export function SettingsProvider({ children }: { children: React.ReactNode }) {
       departments,
       addDepartment,
       removeDepartment,
+      updateDepartment,
       functionFields,
       addField,
       removeField,
-      updateField
+      updateField,
+      loading
     }}>
       {children}
     </SettingsContext.Provider>

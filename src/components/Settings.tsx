@@ -5,9 +5,11 @@ import { Moon, Sun, Palette, Building2, Plus, X, ListPlus, Edit2, Trash2 } from 
 
 export default function Settings() {
   const { themeColor, setThemeColor, themeMode, setThemeMode } = useTheme();
-  const { departments, addDepartment, removeDepartment, functionFields, addField, removeField } = useSettings();
+  const { departments, addDepartment, removeDepartment, updateDepartment, functionFields, addField, removeField, loading } = useSettings();
 
   const [newDept, setNewDept] = useState('');
+  const [editingDept, setEditingDept] = useState<string | null>(null);
+  const [editDeptName, setEditDeptName] = useState('');
   
   // Custom Field Form State
   const [selectedFunction, setSelectedFunction] = useState('hoichan');
@@ -37,9 +39,18 @@ export default function Settings() {
 
   const handleAddDept = (e: React.FormEvent) => {
     e.preventDefault();
-    if (newDept.trim()) {
+    if (newDept.trim() && !loading) {
       addDepartment(newDept.trim());
       setNewDept('');
+    }
+  };
+
+  const handleUpdateDept = (oldDept: string) => {
+    if (editDeptName.trim() && editDeptName !== oldDept && !loading) {
+      updateDepartment(oldDept, editDeptName.trim());
+      setEditingDept(null);
+    } else {
+      setEditingDept(null);
     }
   };
 
@@ -146,16 +157,51 @@ export default function Settings() {
               </button>
             </form>
 
-            <div className="flex flex-wrap gap-2">
+            <div className="space-y-2">
               {departments.map(dept => (
-                <div key={dept} className="flex items-center bg-gray-100 dark:bg-gray-700 px-3 py-1.5 rounded-lg">
-                  <span className="text-sm font-medium text-gray-700 dark:text-gray-200">{dept}</span>
-                  <button
-                    onClick={() => removeDepartment(dept)}
-                    className="ml-2 text-gray-400 hover:text-red-500 transition-colors"
-                  >
-                    <X className="w-4 h-4" />
-                  </button>
+                <div key={dept} className="flex items-center justify-between bg-gray-50 dark:bg-gray-900/50 p-3 rounded-xl border border-gray-100 dark:border-gray-700">
+                  {editingDept === dept ? (
+                    <div className="flex-1 flex gap-2">
+                      <input
+                        type="text"
+                        autoFocus
+                        value={editDeptName}
+                        onChange={(e) => setEditDeptName(e.target.value)}
+                        onKeyDown={(e) => {
+                          if (e.key === 'Enter') handleUpdateDept(dept);
+                          if (e.key === 'Escape') setEditingDept(null);
+                        }}
+                        className="flex-1 px-3 py-1.5 bg-white dark:bg-gray-800 border border-gray-200 dark:border-gray-700 rounded-lg outline-none dark:text-white text-sm"
+                      />
+                      <button
+                        onClick={() => handleUpdateDept(dept)}
+                        className="p-1.5 text-green-600 hover:bg-green-50 dark:hover:bg-green-900/30 rounded-lg transition-colors"
+                      >
+                        <Plus className="w-4 h-4" />
+                      </button>
+                    </div>
+                  ) : (
+                    <>
+                      <span className="text-sm font-medium text-gray-700 dark:text-gray-200">{dept}</span>
+                      <div className="flex items-center gap-1">
+                        <button
+                          onClick={() => {
+                            setEditingDept(dept);
+                            setEditDeptName(dept);
+                          }}
+                          className="p-1.5 text-gray-400 hover:text-primary-500 hover:bg-primary-50 dark:hover:bg-primary-900/30 rounded-lg transition-colors"
+                        >
+                          <Edit2 className="w-4 h-4" />
+                        </button>
+                        <button
+                          onClick={() => removeDepartment(dept)}
+                          className="p-1.5 text-gray-400 hover:text-red-500 hover:bg-red-50 dark:hover:bg-red-900/30 rounded-lg transition-colors"
+                        >
+                          <Trash2 className="w-4 h-4" />
+                        </button>
+                      </div>
+                    </>
+                  )}
                 </div>
               ))}
             </div>
