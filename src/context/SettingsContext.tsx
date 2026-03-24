@@ -45,11 +45,14 @@ export function SettingsProvider({ children }: { children: React.ReactNode }) {
 
     const settingsRef = doc(db, 'app_settings', 'settings');
     const unsubscribe = onSnapshot(settingsRef, (docSnap) => {
+      console.log("Settings Snapshot received. Exists:", docSnap.exists());
       if (docSnap.exists()) {
         const data = docSnap.data();
+        console.log("Settings data from Firestore:", data);
         if (data.departments) setDepartments(data.departments);
         if (data.functionFields) setFunctionFields(data.functionFields);
       } else {
+        console.log("Settings document does not exist. Initializing with defaults.");
         // Initialize if not exists
         setDoc(settingsRef, {
           departments: defaultDepartments,
@@ -66,12 +69,18 @@ export function SettingsProvider({ children }: { children: React.ReactNode }) {
   }, [isAuthReady]);
 
   const saveSettings = async (newDepartments: string[], newFunctionFields: Record<string, CustomField[]>) => {
-    if (!isAuthReady || loading) return;
+    console.log("saveSettings called with:", { newDepartments, newFunctionFields, isAuthReady });
+    if (!isAuthReady) {
+      console.log("saveSettings aborted because not ready");
+      return;
+    }
     try {
+      console.log("Attempting to save to Firestore...");
       await setDoc(doc(db, 'app_settings', 'settings'), {
         departments: newDepartments,
         functionFields: newFunctionFields
       }, { merge: true });
+      console.log("Successfully saved settings to Firestore");
     } catch (error) {
       console.error("Error saving settings:", error);
     }
