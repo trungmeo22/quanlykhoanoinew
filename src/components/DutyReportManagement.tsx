@@ -304,8 +304,122 @@ export default function DutyReportManagement({ onBack }: DutyReportManagementPro
     }));
   };
 
+  const handleKeyDown = (e: React.KeyboardEvent<HTMLDivElement>) => {
+    const target = e.target as HTMLElement;
+    const form = e.currentTarget;
+    const focusableElements = Array.from(
+      form.querySelectorAll('input:not([disabled]), textarea:not([disabled]), button.add-row-btn')
+    ) as HTMLElement[];
+
+    const index = focusableElements.indexOf(target);
+    if (index === -1) return;
+
+    if (e.key === 'Enter') {
+      // Allow multi-line input in textareas and default click behavior on buttons
+      if (target.tagName.toLowerCase() === 'textarea' || target.tagName.toLowerCase() === 'button') {
+        return;
+      }
+      
+      e.preventDefault();
+
+      if (index > -1 && index < focusableElements.length - 1) {
+        const nextElement = focusableElements[index + 1];
+        
+        if (nextElement.classList.contains('add-row-btn')) {
+          nextElement.click();
+          // Wait for React to render the new fields, then focus the first new input
+          setTimeout(() => {
+            const updatedElements = Array.from(
+              form.querySelectorAll('input:not([disabled]), textarea:not([disabled]), button.add-row-btn')
+            ) as HTMLElement[];
+            if (updatedElements[index + 1]) {
+              updatedElements[index + 1].focus();
+            }
+          }, 50);
+        } else {
+          nextElement.focus();
+        }
+      }
+    } else if (['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'].includes(e.key)) {
+      if (target.tagName.toLowerCase() !== 'input' && target.tagName.toLowerCase() !== 'textarea') return;
+      
+      const inputTarget = target as HTMLInputElement | HTMLTextAreaElement;
+      
+      if (e.key === 'ArrowLeft' || e.key === 'ArrowRight') {
+        let shouldMove = false;
+        try {
+          if (e.key === 'ArrowLeft' && (inputTarget.selectionStart === 0 || inputTarget.selectionStart === null)) {
+            shouldMove = true;
+          } else if (e.key === 'ArrowRight' && (inputTarget.selectionEnd === inputTarget.value.length || inputTarget.selectionEnd === null)) {
+            shouldMove = true;
+          }
+        } catch (err) {
+          // For input types that don't support selectionStart (like number, date)
+          if (inputTarget.value === '') {
+            shouldMove = true;
+          } else {
+            shouldMove = false;
+          }
+        }
+
+        if (shouldMove) {
+          e.preventDefault();
+          if (e.key === 'ArrowLeft' && index > 0) {
+            const prevEl = focusableElements[index - 1];
+            if (!prevEl.classList.contains('add-row-btn')) prevEl.focus();
+          } else if (e.key === 'ArrowRight' && index < focusableElements.length - 1) {
+            const nextEl = focusableElements[index + 1];
+            if (!nextEl.classList.contains('add-row-btn')) nextEl.focus();
+          }
+        }
+      } else if (e.key === 'ArrowUp' || e.key === 'ArrowDown') {
+        e.preventDefault();
+        const rect = target.getBoundingClientRect();
+        const targetCenter = rect.left + rect.width / 2;
+
+        let bestMatch: HTMLElement | null = null;
+        let minDistance = Infinity;
+
+        const navElements = focusableElements.filter(el => 
+          el.tagName.toLowerCase() === 'input' || el.tagName.toLowerCase() === 'textarea'
+        );
+
+        navElements.forEach(el => {
+          if (el === target) return;
+          const elRect = el.getBoundingClientRect();
+          
+          const isAbove = e.key === 'ArrowUp' && elRect.bottom <= rect.top + 10;
+          const isBelow = e.key === 'ArrowDown' && elRect.top >= rect.bottom - 10;
+
+          if (isAbove || isBelow) {
+            const elCenter = elRect.left + elRect.width / 2;
+            const verticalDist = e.key === 'ArrowUp' 
+              ? Math.max(0, rect.top - elRect.bottom) 
+              : Math.max(0, elRect.top - rect.bottom);
+            const horizontalDist = Math.abs(targetCenter - elCenter);
+            
+            // Weight vertical distance heavily to prefer the immediate next/prev row
+            const distance = verticalDist * 100 + horizontalDist;
+
+            if (distance < minDistance) {
+              minDistance = distance;
+              bestMatch = el;
+            }
+          }
+        });
+
+        if (bestMatch) {
+          (bestMatch as HTMLElement).focus();
+        }
+      }
+    }
+  };
+
   const renderForm = () => (
-    <div className="bg-white dark:bg-gray-800 rounded-2xl shadow-sm border border-gray-200 dark:border-gray-700 overflow-hidden">
+    <div 
+      className="bg-white dark:bg-gray-800 rounded-2xl shadow-sm border border-gray-200 dark:border-gray-700 overflow-hidden"
+      onKeyDown={handleKeyDown}
+    >
       <div className="p-4 md:p-6 border-b border-gray-200 dark:border-gray-700 flex justify-between items-center bg-gray-50 dark:bg-gray-800/50">
         <h2 className="text-xl font-bold text-gray-900 dark:text-white">
           {formData.id ? 'Sửa báo cáo trực' : 'Thêm báo cáo trực'}
@@ -425,7 +539,7 @@ export default function DutyReportManagement({ onBack }: DutyReportManagementPro
             {formData.transferPatients?.length === 0 && (
               <p className="text-sm text-gray-500 dark:text-gray-400 italic">Chưa có bệnh nhân chuyển</p>
             )}
-            <button onClick={addTransferPatient} className="mt-2 flex items-center justify-center w-full text-sm font-medium text-primary-600 hover:text-primary-700 bg-primary-50 hover:bg-primary-100 dark:bg-primary-900/30 dark:text-primary-400 px-4 py-3 rounded-xl border border-dashed border-primary-200 dark:border-primary-800 transition-colors">
+            <button onClick={addTransferPatient} className="add-row-btn mt-2 flex items-center justify-center w-full text-sm font-medium text-primary-600 hover:text-primary-700 bg-primary-50 hover:bg-primary-100 dark:bg-primary-900/30 dark:text-primary-400 px-4 py-3 rounded-xl border border-dashed border-primary-200 dark:border-primary-800 transition-colors">
               <PlusCircle className="w-5 h-5 mr-2" /> Thêm bệnh nhân chuyển
             </button>
           </div>
@@ -465,8 +579,8 @@ export default function DutyReportManagement({ onBack }: DutyReportManagementPro
                       </button>
                     </div>
                   ))}
-                  <button onClick={() => addEvent(patient.id)} className="text-sm text-primary-600 hover:text-primary-700 dark:text-primary-400 flex items-center mt-2">
-                    <Plus className="w-4 h-4 mr-1" /> Add Event
+                  <button onClick={() => addEvent(patient.id)} className="add-row-btn text-sm text-primary-600 hover:text-primary-700 dark:text-primary-400 flex items-center mt-2">
+                    <Plus className="w-4 h-4 mr-1" /> Thêm diễn biến
                   </button>
                 </div>
               </div>
@@ -474,7 +588,7 @@ export default function DutyReportManagement({ onBack }: DutyReportManagementPro
             {formData.progressPatients?.length === 0 && (
               <p className="text-sm text-gray-500 dark:text-gray-400 italic">Chưa có bệnh diễn biến</p>
             )}
-            <button onClick={addProgressPatient} className="mt-2 flex items-center justify-center w-full text-sm font-medium text-primary-600 hover:text-primary-700 bg-primary-50 hover:bg-primary-100 dark:bg-primary-900/30 dark:text-primary-400 px-4 py-3 rounded-xl border border-dashed border-primary-200 dark:border-primary-800 transition-colors">
+            <button onClick={addProgressPatient} className="add-row-btn mt-2 flex items-center justify-center w-full text-sm font-medium text-primary-600 hover:text-primary-700 bg-primary-50 hover:bg-primary-100 dark:bg-primary-900/30 dark:text-primary-400 px-4 py-3 rounded-xl border border-dashed border-primary-200 dark:border-primary-800 transition-colors">
               <PlusCircle className="w-5 h-5 mr-2" /> Thêm bệnh diễn biến
             </button>
           </div>
@@ -517,7 +631,7 @@ export default function DutyReportManagement({ onBack }: DutyReportManagementPro
             {formData.newPatients?.length === 0 && (
               <p className="text-sm text-gray-500 dark:text-gray-400 italic">Chưa có bệnh mới</p>
             )}
-            <button onClick={addNewPatient} className="mt-2 flex items-center justify-center w-full text-sm font-medium text-primary-600 hover:text-primary-700 bg-primary-50 hover:bg-primary-100 dark:bg-primary-900/30 dark:text-primary-400 px-4 py-3 rounded-xl border border-dashed border-primary-200 dark:border-primary-800 transition-colors">
+            <button onClick={addNewPatient} className="add-row-btn mt-2 flex items-center justify-center w-full text-sm font-medium text-primary-600 hover:text-primary-700 bg-primary-50 hover:bg-primary-100 dark:bg-primary-900/30 dark:text-primary-400 px-4 py-3 rounded-xl border border-dashed border-primary-200 dark:border-primary-800 transition-colors">
               <PlusCircle className="w-5 h-5 mr-2" /> Thêm bệnh mới
             </button>
           </div>
