@@ -138,49 +138,80 @@ export default function HolterECGManagement({ onBack }: { onBack: () => void }) 
     if (items.length === 0 && searchQuery) return null;
 
     const Icon = STATUS_ICONS[status];
+    
+    const styles = {
+      'Chưa lắp': {
+        header: 'bg-gray-100/80 text-gray-800 dark:bg-gray-800/80 dark:text-gray-200',
+        border: 'border-gray-200 dark:border-gray-700',
+        icon: 'text-gray-500 dark:text-gray-400'
+      },
+      'Đang lắp': {
+        header: 'bg-blue-50/80 text-blue-800 dark:bg-blue-900/20 dark:text-blue-300',
+        border: 'border-blue-200 dark:border-blue-800/50',
+        icon: 'text-blue-500 dark:text-blue-400'
+      },
+      'Đã tháo': {
+        header: 'bg-green-50/80 text-green-800 dark:bg-green-900/20 dark:text-green-300',
+        border: 'border-green-200 dark:border-green-800/50',
+        icon: 'text-green-500 dark:text-green-400'
+      },
+      'Khác': {
+        header: 'bg-orange-50/80 text-orange-800 dark:bg-orange-900/20 dark:text-orange-300',
+        border: 'border-orange-200 dark:border-orange-800/50',
+        icon: 'text-orange-500 dark:text-orange-400'
+      }
+    }[status];
 
     return (
-      <div key={status} className="space-y-4">
-        <h3 className="text-lg font-bold text-gray-900 dark:text-white flex items-center">
-          <Icon className={`w-5 h-5 mr-2 ${
-            status === 'Chưa lắp' ? 'text-gray-500' : 
-            status === 'Đang lắp' ? 'text-blue-500' : 
-            status === 'Đã tháo' ? 'text-green-500' : 'text-orange-500'
-          }`} />
-          {status} ({items.length})
-        </h3>
+      <div key={status} className={`rounded-2xl border ${styles.border} overflow-hidden bg-white dark:bg-gray-800 shadow-sm`}>
+        <div className={`px-5 py-3.5 ${styles.header} border-b ${styles.border} flex items-center justify-between`}>
+          <h3 className="text-base font-bold flex items-center">
+            <Icon className={`w-5 h-5 mr-2.5 ${styles.icon}`} />
+            {status}
+          </h3>
+          <span className="px-2.5 py-0.5 rounded-full bg-white/60 dark:bg-gray-900/50 text-sm font-medium">
+            {items.length}
+          </span>
+        </div>
         
         {items.length === 0 ? (
-          <div className="text-center py-8 bg-white dark:bg-gray-800 rounded-2xl border border-gray-100 dark:border-gray-700">
+          <div className="text-center py-8">
             <p className="text-gray-500 dark:text-gray-400 text-sm">Không có dữ liệu</p>
           </div>
         ) : (
-          <div className="space-y-2">
-            {items.map(item => (
-              <div key={item.id} className="flex items-center justify-between p-3 sm:p-4 bg-white dark:bg-gray-800 rounded-xl shadow-sm border border-gray-100 dark:border-gray-700">
+          <div className="divide-y divide-gray-100 dark:divide-gray-700/50">
+            {items.map((item, index) => (
+              <div 
+                key={item.id} 
+                className={`flex items-center justify-between p-4 transition-colors ${
+                  index % 2 === 0 ? 'bg-white dark:bg-gray-800' : 'bg-gray-50/50 dark:bg-gray-800/50'
+                } hover:bg-gray-100 dark:hover:bg-gray-700`}
+              >
                 <div className="flex-1 min-w-0 pr-4">
-                  <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-sm sm:text-base">
-                    <span className="font-medium text-gray-900 dark:text-white truncate">{item.patientName}</span>
-                    <span className="text-gray-300 dark:text-gray-600">|</span>
-                    <span className="text-gray-600 dark:text-gray-400 truncate">{item.roomOrDept}</span>
-                    <span className="text-gray-300 dark:text-gray-600">|</span>
-                    <span className="text-gray-500 dark:text-gray-400 flex items-center whitespace-nowrap">
-                      <Clock className="w-3.5 h-3.5 mr-1" />
-                      {format(parseISO(item.scheduledDate), 'HH:mm dd/MM')}
-                    </span>
+                  <div className="flex flex-col sm:flex-row sm:items-center gap-1 sm:gap-3">
+                    <span className="font-medium text-gray-900 dark:text-white text-base truncate">{item.patientName}</span>
+                    <div className="flex items-center gap-3 text-sm">
+                      <span className="hidden sm:inline text-gray-300 dark:text-gray-600">•</span>
+                      <span className="text-gray-600 dark:text-gray-400 truncate">{item.roomOrDept}</span>
+                      <span className="hidden sm:inline text-gray-300 dark:text-gray-600">•</span>
+                      <span className="text-gray-500 dark:text-gray-400 flex items-center whitespace-nowrap">
+                        <Clock className="w-3.5 h-3.5 mr-1.5" />
+                        {format(parseISO(item.scheduledDate), 'HH:mm dd/MM')}
+                      </span>
+                    </div>
                   </div>
                 </div>
                 <div className="flex items-center gap-1 sm:gap-2 flex-shrink-0">
                   <button 
                     onClick={() => handleEditClick(item)}
-                    className="p-2 text-blue-600 hover:bg-blue-50 dark:text-blue-400 dark:hover:bg-blue-900/30 rounded-lg transition-colors"
+                    className="p-2 text-blue-600 hover:bg-blue-100 dark:text-blue-400 dark:hover:bg-blue-900/50 rounded-lg transition-colors"
                     title="Sửa"
                   >
                     <Edit2 className="w-4 h-4" />
                   </button>
                   <button 
                     onClick={() => handleDeleteClick(item.id)}
-                    className="p-2 text-red-600 hover:bg-red-50 dark:text-red-400 dark:hover:bg-red-900/30 rounded-lg transition-colors"
+                    className="p-2 text-red-600 hover:bg-red-100 dark:text-red-400 dark:hover:bg-red-900/50 rounded-lg transition-colors"
                     title="Xoá"
                   >
                     <Trash2 className="w-4 h-4" />
