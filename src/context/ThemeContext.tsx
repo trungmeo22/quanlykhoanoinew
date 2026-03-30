@@ -31,6 +31,7 @@ export const ThemeProvider: React.FC<{ children: React.ReactNode }> = ({ childre
 
     const userSettingsRef = doc(db, 'user_settings', auth.currentUser.uid);
     const unsubscribe = onSnapshot(userSettingsRef, (docSnap) => {
+      const fromCache = docSnap.metadata.fromCache;
       if (docSnap.exists()) {
         const data = docSnap.data();
         if (data.themeColor) setThemeColor(data.themeColor as ThemeColor);
@@ -39,10 +40,13 @@ export const ThemeProvider: React.FC<{ children: React.ReactNode }> = ({ childre
         // Initialize if not exists
         const defaultMode = window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light';
         setThemeMode(defaultMode);
-        setDoc(userSettingsRef, {
-          themeColor: 'blue',
-          themeMode: defaultMode
-        });
+        
+        if (!fromCache) {
+          setDoc(userSettingsRef, {
+            themeColor: 'blue',
+            themeMode: defaultMode
+          }).catch(console.error);
+        }
       }
     }, (error) => {
       console.error("Error fetching user settings:", error);

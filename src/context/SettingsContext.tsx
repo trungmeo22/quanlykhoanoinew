@@ -45,19 +45,25 @@ export function SettingsProvider({ children }: { children: React.ReactNode }) {
 
     const settingsRef = doc(db, 'app_settings', 'settings');
     const unsubscribe = onSnapshot(settingsRef, (docSnap) => {
-      console.log("Settings Snapshot received. Exists:", docSnap.exists());
+      const fromCache = docSnap.metadata.fromCache;
+      console.log("Settings Snapshot received. Exists:", docSnap.exists(), "fromCache:", fromCache);
       if (docSnap.exists()) {
         const data = docSnap.data();
         console.log("Settings data from Firestore:", data);
-        if (data.departments) setDepartments(data.departments);
-        if (data.functionFields) setFunctionFields(data.functionFields);
+        setDepartments(data.departments || defaultDepartments);
+        setFunctionFields(data.functionFields || {});
       } else {
-        console.log("Settings document does not exist. Initializing with defaults.");
-        // Initialize if not exists
-        setDoc(settingsRef, {
-          departments: defaultDepartments,
-          functionFields: {}
-        });
+        console.log("Settings document does not exist. Using defaults.");
+        setDepartments(defaultDepartments);
+        setFunctionFields({});
+        
+        // Only initialize on server if we are sure it's not a cache miss
+        if (!fromCache) {
+          setDoc(settingsRef, {
+            departments: defaultDepartments,
+            functionFields: {}
+          }).catch(err => console.error("Error initializing settings:", err));
+        }
       }
       setLoading(false);
     }, (error) => {
