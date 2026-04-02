@@ -283,19 +283,19 @@ export default function BloodGlucoseManagement({ onBack }: BloodGlucoseManagemen
             <table className="w-full text-left border-collapse">
               <thead className="bg-gray-50 dark:bg-gray-900/50">
                 <tr>
-                  <th className="px-6 py-4 text-sm font-semibold text-gray-600 dark:text-gray-300">Tên bệnh nhân</th>
-                  <th className="px-6 py-4 text-sm font-semibold text-gray-600 dark:text-gray-300">Phòng</th>
-                  <th className="px-6 py-4 text-sm font-semibold text-gray-600 dark:text-gray-300">Bác sĩ điều trị</th>
+                  <th className="px-3 py-2.5 text-sm font-semibold text-gray-600 dark:text-gray-300">Tên bệnh nhân</th>
+                  <th className="px-3 py-2.5 text-sm font-semibold text-gray-600 dark:text-gray-300">Phòng</th>
+                  <th className="px-3 py-2.5 text-sm font-semibold text-gray-600 dark:text-gray-300">Bác sĩ điều trị</th>
                   {timeFilter !== 'all' && (
                     <>
-                      <th className="px-6 py-4 text-sm font-semibold text-gray-600 dark:text-gray-300">Giờ</th>
-                      <th className="px-6 py-4 text-sm font-semibold text-gray-600 dark:text-gray-300">Đường huyết</th>
-                      <th className="px-6 py-4 text-sm font-semibold text-gray-600 dark:text-gray-300">Insulin</th>
-                      <th className="px-6 py-4 text-sm font-semibold text-gray-600 dark:text-gray-300">Liều (UI)</th>
-                      <th className="px-6 py-4 text-sm font-semibold text-gray-600 dark:text-gray-300">Ghi chú</th>
+                      <th className="px-3 py-2.5 text-sm font-semibold text-gray-600 dark:text-gray-300">Giờ</th>
+                      <th className="px-3 py-2.5 text-sm font-semibold text-gray-600 dark:text-gray-300">Đường huyết</th>
+                      <th className="px-3 py-2.5 text-sm font-semibold text-gray-600 dark:text-gray-300">Insulin</th>
+                      <th className="px-3 py-2.5 text-sm font-semibold text-gray-600 dark:text-gray-300">Liều (UI)</th>
+                      <th className="px-3 py-2.5 text-sm font-semibold text-gray-600 dark:text-gray-300">Ghi chú</th>
                     </>
                   )}
-                  <th className="px-6 py-4 text-sm font-semibold text-gray-600 dark:text-gray-300 text-right">Thao tác</th>
+                  <th className="px-3 py-2.5 text-sm font-semibold text-gray-600 dark:text-gray-300 text-right">Thao tác</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-gray-100 dark:divide-gray-700">
@@ -308,27 +308,27 @@ export default function BloodGlucoseManagement({ onBack }: BloodGlucoseManagemen
                     onClick={() => setSelectedPatient(patient)}
                     className="hover:bg-gray-50 dark:hover:bg-gray-700/50 transition-colors cursor-pointer group"
                   >
-                    <td className="px-6 py-4">
-                      <div className="font-medium text-gray-900 dark:text-white text-base group-hover:text-blue-600 dark:group-hover:text-blue-400 transition-colors">
+                    <td className="px-3 py-2.5">
+                      <div className="font-medium text-gray-900 dark:text-white text-sm group-hover:text-blue-600 dark:group-hover:text-blue-400 transition-colors">
                         {patient.name}
                       </div>
                     </td>
-                    <td className="px-6 py-4 text-gray-700 dark:text-gray-300">{patient.room}</td>
-                    <td className="px-6 py-4 text-gray-700 dark:text-gray-300">{patient.doctor}</td>
+                    <td className="px-3 py-2.5 text-sm text-gray-700 dark:text-gray-300">{patient.room}</td>
+                    <td className="px-3 py-2.5 text-sm text-gray-700 dark:text-gray-300">{patient.doctor}</td>
                     {timeFilter !== 'all' && (
                       <>
-                        <td className="px-6 py-4 text-gray-700 dark:text-gray-300">{record?.time || '-'}</td>
-                        <td className="px-6 py-4 text-gray-900 dark:text-white font-bold">{record?.testResult || '-'}</td>
-                        <td className="px-6 py-4 text-gray-700 dark:text-gray-300">{record?.insulinType || '-'}</td>
-                        <td className="px-6 py-4 text-gray-700 dark:text-gray-300">{record?.dose || '-'}</td>
-                        <td className="px-6 py-4 text-gray-700 dark:text-gray-300 max-w-[150px] truncate" title={record?.note}>{record?.note || '-'}</td>
+                        <td className="px-3 py-2.5 text-sm text-gray-700 dark:text-gray-300">{record?.time || '-'}</td>
+                        <td className="px-3 py-2.5 text-sm text-gray-900 dark:text-white font-bold">{record?.testResult || '-'}</td>
+                        <td className="px-3 py-2.5 text-sm text-gray-700 dark:text-gray-300">{record?.insulinType || '-'}</td>
+                        <td className="px-3 py-2.5 text-sm text-gray-700 dark:text-gray-300">{record?.dose || '-'}</td>
+                        <td className="px-3 py-2.5 text-sm text-gray-700 dark:text-gray-300 max-w-[150px] truncate" title={record?.note}>{record?.note || '-'}</td>
                       </>
                     )}
-                    <td className="px-6 py-4 text-right">
-                      <div className="flex items-center justify-end gap-2">
+                    <td className="px-3 py-2.5 text-right">
+                      <div className="flex items-center justify-end gap-1">
                         <button 
                           onClick={(e) => handleEdit(patient, e)}
-                          className="p-2 text-blue-600 hover:bg-blue-50 dark:text-blue-400 dark:hover:bg-blue-900/30 rounded-lg transition-colors"
+                          className="p-1.5 text-blue-600 hover:bg-blue-50 dark:text-blue-400 dark:hover:bg-blue-900/30 rounded-lg transition-colors"
                           title="Sửa"
                         >
                           <Edit2 className="w-4 h-4" />
@@ -338,12 +338,12 @@ export default function BloodGlucoseManagement({ onBack }: BloodGlucoseManagemen
                             e.stopPropagation();
                             setDeleteConfirm(patient.id);
                           }}
-                          className="p-2 text-red-600 hover:bg-red-50 dark:text-red-400 dark:hover:bg-red-900/30 rounded-lg transition-colors"
+                          className="p-1.5 text-red-600 hover:bg-red-50 dark:text-red-400 dark:hover:bg-red-900/30 rounded-lg transition-colors"
                           title="Xoá"
                         >
                           <Trash2 className="w-4 h-4" />
                         </button>
-                        <ChevronRight className="w-5 h-5 text-gray-400 group-hover:text-blue-500 transition-colors ml-2" />
+                        <ChevronRight className="w-4 h-4 text-gray-400 group-hover:text-blue-500 transition-colors ml-1" />
                       </div>
                     </td>
                   </tr>
