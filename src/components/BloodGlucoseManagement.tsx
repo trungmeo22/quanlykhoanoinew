@@ -1,8 +1,9 @@
 import React, { useState, useEffect } from 'react';
-import { ArrowLeft, Plus, Search, User, Edit2, Trash2, ChevronRight } from 'lucide-react';
+import { ArrowLeft, Plus, Search, User, Edit2, Trash2, ChevronRight, Filter } from 'lucide-react';
 import BloodGlucoseDetail from './BloodGlucoseDetail';
 import { db, auth } from '../firebase';
-import { collection, onSnapshot, addDoc, deleteDoc, doc, setDoc, query, orderBy } from 'firebase/firestore';
+import { collection, onSnapshot, addDoc, deleteDoc, doc, setDoc, query, orderBy, where } from 'firebase/firestore';
+import { format } from 'date-fns';
 
 export interface BGPatient {
   id: string;
@@ -10,6 +11,16 @@ export interface BGPatient {
   room: string;
   doctor: string;
   createdAt?: string;
+}
+
+interface BGRecord {
+  patientId: string;
+  time: string;
+  date: string;
+  testResult?: number | '';
+  insulinType?: string;
+  dose?: number | '';
+  note?: string;
 }
 
 interface BloodGlucoseManagementProps {
@@ -23,6 +34,8 @@ export default function BloodGlucoseManagement({ onBack }: BloodGlucoseManagemen
   const [editingPatient, setEditingPatient] = useState<BGPatient | null>(null);
   const [selectedPatient, setSelectedPatient] = useState<BGPatient | null>(null);
   const [deleteConfirm, setDeleteConfirm] = useState<string | null>(null);
+  const [timeFilter, setTimeFilter] = useState<string>('all');
+  const [recordsToday, setRecordsToday] = useState<BGRecord[]>([]);
 
   // Form states
   const [name, setName] = useState('');
@@ -41,11 +54,45 @@ export default function BloodGlucoseManagement({ onBack }: BloodGlucoseManagemen
     return () => unsubscribe();
   }, []);
 
-  const filteredPatients = patients.filter(p => 
-    p.name.toLowerCase().includes(searchTerm.toLowerCase()) ||
-    p.room.toLowerCase().includes(searchTerm.toLowerCase()) ||
-    p.doctor.toLowerCase().includes(searchTerm.toLowerCase())
-  );
+  useEffect(() => {
+    if (!auth.currentUser) return;
+    const today = format(new Date(), 'yyyy-MM-dd');
+    const q = query(collection(db, 'bg_records'), where('date', '==', today));
+    const unsubscribe = onSnapshot(q, (snapshot) => {
+      setRecordsToday(snapshot.docs.map(doc => doc.data() as BGRecord));
+    }, (error) => {
+      console.error("Error fetching bg_records:", error);
+    });
+
+    return () => unsubscribe();
+  }, []);
+
+  const filteredPatients = patients.filter(p => {
+    const matchesSearch = p.name.toLowerCase().includes(searchTerm.toLowerCase()) ||
+      p.room.toLowerCase().includes(searchTerm.toLowerCase()) ||
+      p.doctor.toLowerCase().includes(searchTerm.toLowerCase());
+      
+    if (!matchesSearch) return false;
+    
+    if (timeFilter === 'all') return true;
+    
+    const patientRecords = recordsToday.filter(r => r.patientId === p.id);
+    
+    if (timeFilter === 'other') {
+      return patientRecords.some(r => !['06:00', '11:00', '17:00', '21:00'].includes(r.time));
+    }
+    
+    return patientRecords.some(r => r.time === timeFilter);
+  });
+
+  const getPatientRecordsForFilter = (patientId: string) => {
+    const patientRecords = recordsToday.filter(r => r.patientId === patientId);
+    if (timeFilter === 'all') return [];
+    if (timeFilter === 'other') {
+      return patientRecords.filter(r => !['06:00', '11:00', '17:00', '21:00'].includes(r.time));
+    }
+    return patientRecords.filter(r => r.time === timeFilter);
+  };
 
   const handleSave = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -186,15 +233,42 @@ export default function BloodGlucoseManagement({ onBack }: BloodGlucoseManagemen
         </div>
       )}
 
-      <div className="relative">
-        <Search className="absolute left-4 top-1/2 -translate-y-1/2 w-5 h-5 text-gray-400" />
-        <input
-          type="text"
-          placeholder="Tìm kiếm bệnh nhân, phòng, bác sĩ..."
-          value={searchTerm}
-          onChange={(e) => setSearchTerm(e.target.value)}
-          className="w-full pl-12 pr-4 py-[5px] rounded-2xl border border-gray-200 dark:border-gray-700 bg-white dark:bg-gray-800 text-gray-900 dark:text-white focus:ring-2 focus:ring-blue-500 outline-none transition-all shadow-sm"
-        />
+      <div className="space-y-4">
+        <div className="relative">
+          <Search className="absolute left-4 top-1/2 -translate-y-1/2 w-5 h-5 text-gray-400" />
+          <input
+            type="text"
+            placeholder="Tìm kiếm bệnh nhân, phòng, bác sĩ..."
+            value={searchTerm}
+            onChange={(e) => setSearchTerm(e.target.value)}
+            className="w-full pl-12 pr-4 py-[5px] rounded-2xl border border-gray-200 dark:border-gray-700 bg-white dark:bg-gray-800 text-gray-900 dark:text-white focus:ring-2 focus:ring-blue-500 outline-none transition-all shadow-sm"
+          />
+        </div>
+
+        <div className="flex flex-wrap items-center gap-2">
+          <Filter className="w-4 h-4 text-gray-500 dark:text-gray-400 mr-1" />
+          <span className="text-sm font-medium text-gray-700 dark:text-gray-300 mr-2">Lọc theo giờ:</span>
+          {[
+            { id: 'all', label: 'Tất cả' },
+            { id: '06:00', label: '6 giờ' },
+            { id: '11:00', label: '11 giờ' },
+            { id: '17:00', label: '17 giờ' },
+            { id: '21:00', label: '21 giờ' },
+            { id: 'other', label: 'Khác' }
+          ].map(filter => (
+            <button
+              key={filter.id}
+              onClick={() => setTimeFilter(filter.id)}
+              className={`px-3 py-1.5 rounded-lg text-sm font-medium transition-colors ${
+                timeFilter === filter.id
+                  ? 'bg-blue-100 text-blue-700 dark:bg-blue-900/50 dark:text-blue-400 border border-blue-200 dark:border-blue-800'
+                  : 'bg-white dark:bg-gray-800 text-gray-600 dark:text-gray-400 border border-gray-200 dark:border-gray-700 hover:bg-gray-50 dark:hover:bg-gray-700'
+              }`}
+            >
+              {filter.label}
+            </button>
+          ))}
+        </div>
       </div>
 
       {filteredPatients.length === 0 ? (
@@ -212,11 +286,23 @@ export default function BloodGlucoseManagement({ onBack }: BloodGlucoseManagemen
                   <th className="px-6 py-4 text-sm font-semibold text-gray-600 dark:text-gray-300">Tên bệnh nhân</th>
                   <th className="px-6 py-4 text-sm font-semibold text-gray-600 dark:text-gray-300">Phòng</th>
                   <th className="px-6 py-4 text-sm font-semibold text-gray-600 dark:text-gray-300">Bác sĩ điều trị</th>
+                  {timeFilter !== 'all' && (
+                    <>
+                      <th className="px-6 py-4 text-sm font-semibold text-gray-600 dark:text-gray-300">Giờ</th>
+                      <th className="px-6 py-4 text-sm font-semibold text-gray-600 dark:text-gray-300">Đường huyết</th>
+                      <th className="px-6 py-4 text-sm font-semibold text-gray-600 dark:text-gray-300">Insulin</th>
+                      <th className="px-6 py-4 text-sm font-semibold text-gray-600 dark:text-gray-300">Liều (UI)</th>
+                      <th className="px-6 py-4 text-sm font-semibold text-gray-600 dark:text-gray-300">Ghi chú</th>
+                    </>
+                  )}
                   <th className="px-6 py-4 text-sm font-semibold text-gray-600 dark:text-gray-300 text-right">Thao tác</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-gray-100 dark:divide-gray-700">
-                {filteredPatients.map(patient => (
+                {filteredPatients.map(patient => {
+                  const records = getPatientRecordsForFilter(patient.id);
+                  const record = records[0]; // Display the first matching record
+                  return (
                   <tr 
                     key={patient.id} 
                     onClick={() => setSelectedPatient(patient)}
@@ -229,6 +315,15 @@ export default function BloodGlucoseManagement({ onBack }: BloodGlucoseManagemen
                     </td>
                     <td className="px-6 py-4 text-gray-700 dark:text-gray-300">{patient.room}</td>
                     <td className="px-6 py-4 text-gray-700 dark:text-gray-300">{patient.doctor}</td>
+                    {timeFilter !== 'all' && (
+                      <>
+                        <td className="px-6 py-4 text-gray-700 dark:text-gray-300">{record?.time || '-'}</td>
+                        <td className="px-6 py-4 text-gray-900 dark:text-white font-bold">{record?.testResult || '-'}</td>
+                        <td className="px-6 py-4 text-gray-700 dark:text-gray-300">{record?.insulinType || '-'}</td>
+                        <td className="px-6 py-4 text-gray-700 dark:text-gray-300">{record?.dose || '-'}</td>
+                        <td className="px-6 py-4 text-gray-700 dark:text-gray-300 max-w-[150px] truncate" title={record?.note}>{record?.note || '-'}</td>
+                      </>
+                    )}
                     <td className="px-6 py-4 text-right">
                       <div className="flex items-center justify-end gap-2">
                         <button 
@@ -252,14 +347,17 @@ export default function BloodGlucoseManagement({ onBack }: BloodGlucoseManagemen
                       </div>
                     </td>
                   </tr>
-                ))}
+                )})}
               </tbody>
             </table>
           </div>
 
           {/* Mobile Cards */}
           <div className="md:hidden space-y-3">
-            {filteredPatients.map(patient => (
+            {filteredPatients.map(patient => {
+              const records = getPatientRecordsForFilter(patient.id);
+              const record = records[0];
+              return (
               <div 
                 key={patient.id} 
                 onClick={() => setSelectedPatient(patient)}
@@ -276,6 +374,17 @@ export default function BloodGlucoseManagement({ onBack }: BloodGlucoseManagemen
                   </div>
                   <ChevronRight className="w-5 h-5 text-gray-400 py-0 ml-0 my-[15px]" />
                 </div>
+                
+                {timeFilter !== 'all' && record && (
+                  <div className="mb-3 pt-3 border-t border-gray-100 dark:border-gray-700 grid grid-cols-2 gap-2 text-sm">
+                    <div><span className="text-gray-500 dark:text-gray-400">Giờ:</span> <span className="font-medium text-gray-900 dark:text-white">{record.time}</span></div>
+                    <div><span className="text-gray-500 dark:text-gray-400">Đường huyết:</span> <span className="font-bold text-red-600 dark:text-red-400">{record.testResult || '-'}</span></div>
+                    <div><span className="text-gray-500 dark:text-gray-400">Insulin:</span> <span className="text-gray-900 dark:text-white">{record.insulinType || '-'}</span></div>
+                    <div><span className="text-gray-500 dark:text-gray-400">Liều:</span> <span className="text-gray-900 dark:text-white">{record.dose ? `${record.dose} UI` : '-'}</span></div>
+                    {record.note && <div className="col-span-2"><span className="text-gray-500 dark:text-gray-400">Ghi chú:</span> <span className="text-gray-900 dark:text-white">{record.note}</span></div>}
+                  </div>
+                )}
+
                 <div className="flex justify-end gap-2 border-t border-gray-100 dark:border-gray-700 pt-[5px]">
                   <button 
                     onClick={(e) => handleEdit(patient, e)}
@@ -296,7 +405,7 @@ export default function BloodGlucoseManagement({ onBack }: BloodGlucoseManagemen
                   </button>
                 </div>
               </div>
-            ))}
+            )})}
           </div>
         </>
       )}
