@@ -528,7 +528,27 @@ export default function DutyReportManagement({ onBack }: DutyReportManagementPro
                     <input type="text" placeholder="Phòng" value={patient.room} onChange={(e) => updateTransferPatient(patient.id, 'room', e.target.value)} className="w-full px-3 py-2 rounded-lg border border-gray-200 dark:border-gray-600 bg-white dark:bg-gray-700 text-sm" />
                   </div>
                   <div className="md:col-span-4">
-                    <input type="text" placeholder="Chẩn đoán" value={patient.diagnosis} onChange={(e) => updateTransferPatient(patient.id, 'diagnosis', e.target.value)} className="w-full px-3 py-2 rounded-lg border border-gray-200 dark:border-gray-600 bg-white dark:bg-gray-700 text-sm" />
+                    <textarea 
+                      rows={1}
+                      placeholder="Chẩn đoán" 
+                      value={patient.diagnosis} 
+                      onChange={(e) => updateTransferPatient(patient.id, 'diagnosis', e.target.value)} 
+                      onFocus={(e) => {
+                        e.target.style.height = 'auto';
+                        e.target.style.height = e.target.scrollHeight + 2 + 'px';
+                      }}
+                      onBlur={(e) => {
+                        e.target.style.height = '38px';
+                        e.target.scrollTop = 0;
+                      }}
+                      onInput={(e) => {
+                        const target = e.target as HTMLTextAreaElement;
+                        target.style.height = 'auto';
+                        target.style.height = target.scrollHeight + 2 + 'px';
+                      }}
+                      className="w-full px-3 py-2 rounded-lg border border-gray-200 dark:border-gray-600 bg-white dark:bg-gray-700 text-sm resize-none overflow-hidden transition-all duration-200" 
+                      style={{ minHeight: '38px', height: '38px' }}
+                    />
                   </div>
                   <div className="md:col-span-12">
                     <input type="text" placeholder="Chuyển đến" value={patient.transferTo} onChange={(e) => updateTransferPatient(patient.id, 'transferTo', e.target.value)} className="w-full px-3 py-2 rounded-lg border border-gray-200 dark:border-gray-600 bg-white dark:bg-gray-700 text-sm" />
@@ -573,7 +593,27 @@ export default function DutyReportManagement({ onBack }: DutyReportManagementPro
                   {patient.events.map(event => (
                     <div key={event.id} className="flex gap-2 items-start">
                       <input type="text" placeholder="Giờ (VD: 14:00)" value={event.time} onChange={(e) => updateEvent(patient.id, event.id, 'time', e.target.value)} className="w-24 px-2 py-1.5 rounded-lg border border-gray-200 dark:border-gray-600 bg-white dark:bg-gray-700 text-sm" />
-                      <input type="text" placeholder="Diễn biến (VD: sốt 38 độ => xử trí)" value={event.description} onChange={(e) => updateEvent(patient.id, event.id, 'description', e.target.value)} className="flex-1 px-2 py-1.5 rounded-lg border border-gray-200 dark:border-gray-600 bg-white dark:bg-gray-700 text-sm" />
+                      <textarea 
+                        rows={1}
+                        placeholder="Diễn biến (VD: sốt 38 độ => xử trí)" 
+                        value={event.description} 
+                        onChange={(e) => updateEvent(patient.id, event.id, 'description', e.target.value)} 
+                        onFocus={(e) => {
+                          e.target.style.height = 'auto';
+                          e.target.style.height = e.target.scrollHeight + 2 + 'px';
+                        }}
+                        onBlur={(e) => {
+                          e.target.style.height = '34px';
+                          e.target.scrollTop = 0;
+                        }}
+                        onInput={(e) => {
+                          const target = e.target as HTMLTextAreaElement;
+                          target.style.height = 'auto';
+                          target.style.height = target.scrollHeight + 2 + 'px';
+                        }}
+                        className="flex-1 px-2 py-1.5 rounded-lg border border-gray-200 dark:border-gray-600 bg-white dark:bg-gray-700 text-sm resize-none overflow-hidden transition-all duration-200" 
+                        style={{ minHeight: '34px', height: '34px' }}
+                      />
                       <button onClick={() => removeEvent(patient.id, event.id)} className="p-1.5 text-red-400 hover:text-red-600">
                         <X className="w-4 h-4" />
                       </button>
@@ -623,7 +663,27 @@ export default function DutyReportManagement({ onBack }: DutyReportManagementPro
                     <input type="text" placeholder="Phòng" value={patient.room} onChange={(e) => updateNewPatient(patient.id, 'room', e.target.value)} className="w-full px-3 py-2 rounded-lg border border-gray-200 dark:border-gray-600 bg-white dark:bg-gray-700 text-sm" />
                   </div>
                   <div className="md:col-span-4">
-                    <input type="text" placeholder="Chẩn đoán" value={patient.diagnosis} onChange={(e) => updateNewPatient(patient.id, 'diagnosis', e.target.value)} className="w-full px-3 py-2 rounded-lg border border-gray-200 dark:border-gray-600 bg-white dark:bg-gray-700 text-sm" />
+                    <textarea 
+                      rows={1}
+                      placeholder="Chẩn đoán" 
+                      value={patient.diagnosis} 
+                      onChange={(e) => updateNewPatient(patient.id, 'diagnosis', e.target.value)} 
+                      onFocus={(e) => {
+                        e.target.style.height = 'auto';
+                        e.target.style.height = e.target.scrollHeight + 2 + 'px';
+                      }}
+                      onBlur={(e) => {
+                        e.target.style.height = '38px';
+                        e.target.scrollTop = 0;
+                      }}
+                      onInput={(e) => {
+                        const target = e.target as HTMLTextAreaElement;
+                        target.style.height = 'auto';
+                        target.style.height = target.scrollHeight + 2 + 'px';
+                      }}
+                      className="w-full px-3 py-2 rounded-lg border border-gray-200 dark:border-gray-600 bg-white dark:bg-gray-700 text-sm resize-none overflow-hidden transition-all duration-200" 
+                      style={{ minHeight: '38px', height: '38px' }}
+                    />
                   </div>
                 </div>
               </div>
