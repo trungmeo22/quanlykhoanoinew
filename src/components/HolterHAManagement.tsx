@@ -43,6 +43,7 @@ function ActivityIcon(props: any) {
 export default function HolterHAManagement({ onBack }: { onBack: () => void }) {
   const { haRecords: records, setHaRecords: setRecords } = useHolter();
   const [searchQuery, setSearchQuery] = useState('');
+  const [daThaoDaysLimit, setDaThaoDaysLimit] = useState(5);
   const [isFormOpen, setIsFormOpen] = useState(false);
   const [editingId, setEditingId] = useState<string | null>(null);
   const [deleteConfirmId, setDeleteConfirmId] = useState<string | null>(null);
@@ -111,8 +112,9 @@ export default function HolterHAManagement({ onBack }: { onBack: () => void }) {
         });
       }
       setIsFormOpen(false);
-    } catch (error) {
+    } catch (error: any) {
       console.error("Error saving holter record:", error);
+      alert("Lỗi lưu dữ liệu lên Firebase: " + error.message);
     }
   };
 
@@ -121,9 +123,7 @@ export default function HolterHAManagement({ onBack }: { onBack: () => void }) {
     
     return records.filter(r => {
       if (!query.trim()) {
-        const sevenDaysAgo = startOfDay(subDays(new Date(), 7));
-        const recordDate = startOfDay(parseISO(r.scheduledDate));
-        return recordDate >= sevenDaysAgo;
+        return true;
       }
       
       return r.patientName.toLowerCase().includes(query) ||
@@ -133,13 +133,27 @@ export default function HolterHAManagement({ onBack }: { onBack: () => void }) {
   }, [records, searchQuery]);
 
   const groupedData = useMemo(() => {
+    const now = new Date();
+    const cutoffDate = subDays(startOfDay(now), daThaoDaysLimit);
+
+    const daThaoAll = filteredData.filter(r => r.status === 'Đã tháo');
+    const daThaoFiltered = daThaoAll.filter(r => new Date(r.scheduledDate) >= cutoffDate);
+    const hasMoreDaThao = daThaoAll.length > daThaoFiltered.length;
+
+    const sortDesc = (a: HolterRecord, b: HolterRecord) => 
+      new Date(b.scheduledDate).getTime() - new Date(a.scheduledDate).getTime();
+    
+    const sortAsc = (a: HolterRecord, b: HolterRecord) => 
+      new Date(a.scheduledDate).getTime() - new Date(b.scheduledDate).getTime();
+
     return {
-      'Chưa lắp': filteredData.filter(r => r.status === 'Chưa lắp'),
-      'Đang lắp': filteredData.filter(r => r.status === 'Đang lắp'),
-      'Đã tháo': filteredData.filter(r => r.status === 'Đã tháo'),
-      'Khác': filteredData.filter(r => r.status === 'Khác'),
+      'Chưa lắp': filteredData.filter(r => r.status === 'Chưa lắp').sort(sortAsc),
+      'Đang lắp': filteredData.filter(r => r.status === 'Đang lắp').sort(sortAsc),
+      'Đã tháo': daThaoFiltered.sort(sortDesc),
+      'Khác': filteredData.filter(r => r.status === 'Khác').sort(sortDesc),
+      hasMoreDaThao,
     };
-  }, [filteredData]);
+  }, [filteredData, daThaoDaysLimit]);
 
   const renderGroup = (status: HolterStatus, items: HolterRecord[]) => {
     if (items.length === 0 && searchQuery) return null;
@@ -274,7 +288,19 @@ export default function HolterHAManagement({ onBack }: { onBack: () => void }) {
       <div className="space-y-8">
         {renderGroup('Chưa lắp', groupedData['Chưa lắp'])}
         {renderGroup('Đang lắp', groupedData['Đang lắp'])}
-        {renderGroup('Đã tháo', groupedData['Đã tháo'])}
+        <div>
+          {renderGroup('Đã tháo', groupedData['Đã tháo'])}
+          {groupedData.hasMoreDaThao && (
+            <div className="mt-4 text-center">
+              <button 
+                onClick={() => setDaThaoDaysLimit(prev => prev + 5)}
+                className="px-4 py-2 text-sm font-medium text-primary-600 bg-primary-50 hover:bg-primary-100 rounded-lg transition-colors"
+              >
+                Xem thêm 5 ngày cũ hơn
+              </button>
+            </div>
+          )}
+        </div>
         {renderGroup('Khác', groupedData['Khác'])}
       </div>
 

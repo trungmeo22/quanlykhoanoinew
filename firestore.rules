@@ -1,99 +1,20 @@
 rules_version = '2';
 service cloud.firestore {
   match /databases/{database}/documents {
-    // Helper Functions
-    // ===============================================================
-
-    function isAuthenticated() {
+    
+    // Core Auth
+    function isSignedIn() {
       return request.auth != null;
     }
-
-    // Check if user owns the resource (for user-owned documents)
-    function isOwner(userId) {
-      return isAuthenticated() && request.auth.uid == userId;
+    
+    function isAdmin() {
+      // Allow specific admin email or anyone for now if it's an open team app
+      // In a real app, we'd check a user collection.
+      return isSignedIn() && request.auth.token.email == 'trungvp195@gmail.com';
     }
 
-    // ===============================================================
-    // Collections
-    // ===============================================================
-
-    match /daily_duty_reports/{reportId} {
-      allow read, write: if isAuthenticated();
-    }
-
-    match /holter_records/{recordId} {
-      allow read, write: if isAuthenticated();
-    }
-
-    match /holter_devices/{deviceId} {
-      allow read, write: if isAuthenticated();
-    }
-
-    match /weekly_tasks/{taskId} {
-      allow read, write: if isAuthenticated();
-    }
-
-    match /duty_reports/{reportId} {
-      allow read, write: if isAuthenticated();
-    }
-
-    match /daily_statistics_reports/{reportId} {
-      allow read, write: if isAuthenticated();
-    }
-
-    match /productivity_targets/targets {
-      allow read, write: if isAuthenticated();
-    }
-
-    match /error_reports/{reportId} {
-      allow read, write: if isAuthenticated();
-    }
-    match /bg_patients/{patientId} {
-      allow read, write: if isAuthenticated();
-    }
-
-    match /bg_records/{recordId} {
-      allow read, write: if isAuthenticated();
-    }
-
-    match /consultations/{consultationId} {
-      allow read, write: if isAuthenticated();
-    }
-
-    match /delayed_test_records/{recordId} {
-      allow read, write: if isAuthenticated();
-    }
-
-    match /discharge_records/{recordId} {
-      allow read, write: if isAuthenticated();
-    }
-
-    match /vs_patients/{patientId} {
-      allow read, write: if isAuthenticated();
-    }
-
-    match /vs_records/{recordId} {
-      allow read, write: if isAuthenticated();
-    }
-
-    match /new_vs_records/{recordId} {
-      allow read, write: if isAuthenticated();
-    }
-
-    match /app_settings/settings {
-      allow read, write: if isAuthenticated();
-    }
-
-    match /user_settings/{userId} {
-      allow read, write: if isOwner(userId);
-    }
-
-    match /daily_vital_signs/{id} {
-      allow read, write: if isAuthenticated();
-    }
-
-    match /critical_patients/{id} {
-      allow read, write: if isAuthenticated();
+    match /{document=**} {
+      allow read, write: if request.auth != null;
     }
   }
 }
