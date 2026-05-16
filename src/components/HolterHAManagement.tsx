@@ -5,7 +5,7 @@ import { useHolter } from '../context/HolterContext';
 import { HolterRecord, HolterStatus } from '../types';
 import { checkCollision } from '../utils/holterUtils';
 import { db } from '../firebase';
-import { collection, addDoc, doc, setDoc, deleteDoc } from 'firebase/firestore';
+import { collection, addDoc, doc, setDoc } from 'firebase/firestore';
 
 const STATUS_COLORS = {
   'Chưa lắp': 'bg-gray-100 text-gray-700 dark:bg-gray-800 dark:text-gray-300',
@@ -43,10 +43,9 @@ function ActivityIcon(props: any) {
 export default function HolterHAManagement({ onBack }: { onBack: () => void }) {
   const { haRecords: records, setHaRecords: setRecords } = useHolter();
   const [searchQuery, setSearchQuery] = useState('');
-  const [daThaoDaysLimit, setDaThaoDaysLimit] = useState(5);
+  const [daThaoDaysLimit, setDaThaoDaysLimit] = useState(7);
   const [isFormOpen, setIsFormOpen] = useState(false);
   const [editingId, setEditingId] = useState<string | null>(null);
-  const [deleteConfirmId, setDeleteConfirmId] = useState<string | null>(null);
   const [collisionRecords, setCollisionRecords] = useState<HolterRecord[]>([]);
 
   const [formData, setFormData] = useState<Partial<HolterRecord>>({
@@ -72,21 +71,6 @@ export default function HolterHAManagement({ onBack }: { onBack: () => void }) {
       scheduledDate: format(parseISO(record.scheduledDate), "yyyy-MM-dd'T'HH:mm")
     });
     setIsFormOpen(true);
-  };
-
-  const handleDeleteClick = (id: string) => {
-    setDeleteConfirmId(id);
-  };
-
-  const confirmDelete = async () => {
-    if (deleteConfirmId) {
-      try {
-        await deleteDoc(doc(db, 'holter_records', deleteConfirmId));
-        setDeleteConfirmId(null);
-      } catch (error) {
-        console.error("Error deleting holter record:", error);
-      }
-    }
   };
 
   const handleSave = async (e: React.FormEvent) => {
@@ -137,14 +121,25 @@ export default function HolterHAManagement({ onBack }: { onBack: () => void }) {
     const cutoffDate = subDays(startOfDay(now), daThaoDaysLimit);
 
     const daThaoAll = filteredData.filter(r => r.status === 'Đã tháo');
-    const daThaoFiltered = daThaoAll.filter(r => new Date(r.scheduledDate) >= cutoffDate);
+    const daThaoFiltered = daThaoAll.filter(r => {
+      if (!r.scheduledDate) return true;
+      const d = new Date(r.scheduledDate).getTime();
+      if (isNaN(d)) return true;
+      return d >= cutoffDate.getTime();
+    });
     const hasMoreDaThao = daThaoAll.length > daThaoFiltered.length;
 
-    const sortDesc = (a: HolterRecord, b: HolterRecord) => 
-      new Date(b.scheduledDate).getTime() - new Date(a.scheduledDate).getTime();
+    const sortDesc = (a: HolterRecord, b: HolterRecord) => {
+      const timeB = b.scheduledDate ? new Date(b.scheduledDate).getTime() : 0;
+      const timeA = a.scheduledDate ? new Date(a.scheduledDate).getTime() : 0;
+      return (isNaN(timeB) ? 0 : timeB) - (isNaN(timeA) ? 0 : timeA);
+    };
     
-    const sortAsc = (a: HolterRecord, b: HolterRecord) => 
-      new Date(a.scheduledDate).getTime() - new Date(b.scheduledDate).getTime();
+    const sortAsc = (a: HolterRecord, b: HolterRecord) => {
+      const timeA = a.scheduledDate ? new Date(a.scheduledDate).getTime() : 0;
+      const timeB = b.scheduledDate ? new Date(b.scheduledDate).getTime() : 0;
+      return (isNaN(timeA) ? 0 : timeA) - (isNaN(timeB) ? 0 : timeB);
+    };
 
     return {
       'Chưa lắp': filteredData.filter(r => r.status === 'Chưa lắp').sort(sortAsc),
@@ -230,13 +225,6 @@ export default function HolterHAManagement({ onBack }: { onBack: () => void }) {
                   >
                     <Edit2 className="w-4 h-4" />
                   </button>
-                  <button 
-                    onClick={() => handleDeleteClick(item.id)}
-                    className="p-2 text-red-600 hover:bg-red-100 dark:text-red-400 dark:hover:bg-red-900/50 rounded-lg transition-colors"
-                    title="Xoá"
-                  >
-                    <Trash2 className="w-4 h-4" />
-                  </button>
                 </div>
               </div>
             ))}
@@ -293,10 +281,10 @@ export default function HolterHAManagement({ onBack }: { onBack: () => void }) {
           {groupedData.hasMoreDaThao && (
             <div className="mt-4 text-center">
               <button 
-                onClick={() => setDaThaoDaysLimit(prev => prev + 5)}
+                onClick={() => setDaThaoDaysLimit(prev => prev + 7)}
                 className="px-4 py-2 text-sm font-medium text-primary-600 bg-primary-50 hover:bg-primary-100 rounded-lg transition-colors"
               >
-                Xem thêm 5 ngày cũ hơn
+                Xem thêm 7 ngày cũ hơn
               </button>
             </div>
           )}
@@ -423,35 +411,6 @@ export default function HolterHAManagement({ onBack }: { onBack: () => void }) {
                 className="flex-1 px-4 py-3 bg-primary-600 hover:bg-primary-700 text-white rounded-xl font-bold transition-colors shadow-sm"
               >
                 Đã hiểu
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
-
-      {/* Delete Confirm Modal */}
-      {deleteConfirmId && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-gray-900/50 backdrop-blur-sm">
-          <div className="bg-white dark:bg-gray-800 rounded-2xl shadow-xl w-full max-w-sm overflow-hidden animate-in zoom-in-95 duration-200">
-            <div className="p-6 text-center">
-              <div className="w-16 h-16 bg-red-100 dark:bg-red-900/30 text-red-600 dark:text-red-400 rounded-full flex items-center justify-center mx-auto mb-4">
-                <AlertCircle className="w-8 h-8" />
-              </div>
-              <h3 className="text-xl font-bold text-gray-900 dark:text-white mb-2">Xác nhận xoá</h3>
-              <p className="text-gray-500 dark:text-gray-400">Bạn có chắc muốn xoá dữ liệu Holter này không?</p>
-            </div>
-            <div className="p-5 bg-gray-50 dark:bg-gray-800/50 flex gap-3">
-              <button
-                onClick={() => setDeleteConfirmId(null)}
-                className="flex-1 px-4 py-3 bg-white dark:bg-gray-800 border border-gray-200 dark:border-gray-600 text-gray-700 dark:text-gray-300 rounded-xl font-bold hover:bg-gray-50 dark:hover:bg-gray-700 transition-colors"
-              >
-                Hủy
-              </button>
-              <button
-                onClick={confirmDelete}
-                className="flex-1 px-4 py-3 bg-red-600 hover:bg-red-700 text-white rounded-xl font-bold transition-colors shadow-sm"
-              >
-                Xoá
               </button>
             </div>
           </div>
