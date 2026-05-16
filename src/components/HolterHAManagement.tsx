@@ -5,7 +5,7 @@ import { useHolter } from '../context/HolterContext';
 import { HolterRecord, HolterStatus } from '../types';
 import { checkCollision } from '../utils/holterUtils';
 import { db } from '../firebase';
-import { collection, addDoc, doc, setDoc } from 'firebase/firestore';
+import { collection, doc, setDoc } from 'firebase/firestore';
 
 const STATUS_COLORS = {
   'Chưa lắp': 'bg-gray-100 text-gray-700 dark:bg-gray-800 dark:text-gray-300',
@@ -89,7 +89,10 @@ export default function HolterHAManagement({ onBack }: { onBack: () => void }) {
       if (editingId) {
         await setDoc(doc(db, 'holter_records', editingId), { ...formData, scheduledDate: isoDate, type: 'HA' }, { merge: true });
       } else {
-        await addDoc(collection(db, 'holter_records'), {
+        const datePrefix = format(new Date(isoDate), 'yyyy_MM_dd');
+        const randomStr = Math.random().toString(36).substring(2, 8);
+        const generatedId = `${datePrefix}_${randomStr}`;
+        await setDoc(doc(db, 'holter_records', generatedId), {
           ...formData,
           scheduledDate: isoDate,
           type: 'HA'
