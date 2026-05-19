@@ -12,64 +12,72 @@ export default function HolterTracking() {
     const dangDeo = records.filter(r => r.status === 'Đang lắp').length;
     const dangCho = records.filter(r => r.status === 'Chưa lắp').length;
     
-    // Current machines free right now
     const now = new Date();
-    const currentOverlapping = relevantRecords.filter(r => {
+    
+    // Occupied machines:
+    // 1. All machines currently worn (Đang lắp) regardless of schedule
+    // 2. Scheduled machines whose time window is right now (Chưa lắp)
+    const occupiedMachines = relevantRecords.filter(r => {
+      if (r.status === 'Đang lắp') return true;
       const start = parseISO(r.scheduledDate);
       const end = addHours(start, 24);
       return now >= start && now < end;
-    });
-    const mayTrong = Math.max(0, totalMachines - currentOverlapping.length);
+    }).length;
 
-    // Find earliest available 24h slot
+    const mayTrong = Math.max(0, totalMachines - occupiedMachines);
+
     let khiNaoTrong = 'Sẵn sàng';
     
-    // Function to check if a start time S is valid for a 24h window
-    const isValidSlot = (S: Date) => {
-      const E = addHours(S, 24);
-      
-      // Check all points in [S, E] where the number of concurrent sessions changes
-      // These points are the start and end times of all relevant records
-      const checkPoints = new Set<number>();
-      checkPoints.add(S.getTime());
-      checkPoints.add(E.getTime());
-      
-      relevantRecords.forEach(r => {
-        const rStart = parseISO(r.scheduledDate).getTime();
-        const rEnd = addHours(parseISO(r.scheduledDate), 24).getTime();
-        if (rStart > S.getTime() && rStart < E.getTime()) checkPoints.add(rStart);
-        if (rEnd > S.getTime() && rEnd < E.getTime()) checkPoints.add(rEnd);
-      });
+    if (mayTrong === 0) {
+      const getEffectiveEnd = (r: HolterRecord) => {
+        const start = parseISO(r.scheduledDate);
+        const end = addHours(start, 24);
+        if (r.status === 'Đang lắp' && end <= now) {
+          return now; // If overdue, assume it's returned immediately
+        }
+        return end;
+      };
 
-      for (const timeMs of Array.from(checkPoints)) {
-        const t = new Date(timeMs);
-        // Count how many records are active at time t
-        // Use a small epsilon for end times to handle back-to-back
-        const activeCount = relevantRecords.filter(r => {
-          const start = parseISO(r.scheduledDate);
-          const end = addHours(start, 24);
-          // At the exact end time, the machine is considered free
-          return t >= start && t < end;
-        }).length;
+      const isValidSlot = (S: Date) => {
+        const E = addHours(S, 24);
+        const checkPoints = new Set<number>();
+        checkPoints.add(S.getTime());
+        checkPoints.add(E.getTime());
         
-        if (activeCount >= totalMachines) return false;
-      }
-      return true;
-    };
+        relevantRecords.forEach(r => {
+          const rStart = parseISO(r.scheduledDate).getTime();
+          const rEnd = getEffectiveEnd(r).getTime();
+          if (rStart > S.getTime() && rStart < E.getTime()) checkPoints.add(rStart);
+          if (rEnd > S.getTime() && rEnd < E.getTime()) checkPoints.add(rEnd);
+        });
 
-    if (!isValidSlot(now)) {
-      // Potential start times are the end times of existing records
+        for (const timeMs of Array.from(checkPoints)) {
+          const t = new Date(timeMs);
+          const activeCount = relevantRecords.filter(r => {
+            const start = parseISO(r.scheduledDate);
+            const end = getEffectiveEnd(r);
+            return t >= start && t < end;
+          }).length;
+          
+          if (activeCount >= totalMachines) return false;
+        }
+        return true;
+      };
+
       const potentialStarts = relevantRecords
-        .map(r => addHours(parseISO(r.scheduledDate), 24))
+        .map(r => getEffectiveEnd(r))
         .filter(t => t >= now)
         .sort((a, b) => a.getTime() - b.getTime());
 
-      for (const S of potentialStarts) {
+      let found = false;
+      for (const S of [now, ...potentialStarts]) {
         if (isValidSlot(S)) {
           khiNaoTrong = format(S, 'HH:mm dd/MM/yyyy');
+          found = true;
           break;
         }
       }
+      if (!found) khiNaoTrong = 'Chưa xác định';
     }
 
     return { dangDeo, dangCho, mayTrong, khiNaoTrong };
