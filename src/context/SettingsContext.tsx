@@ -19,6 +19,11 @@ interface SettingsContextType {
   addField: (functionId: string, field: CustomField) => void;
   removeField: (functionId: string, fieldId: string) => void;
   updateField: (functionId: string, fieldId: string, field: CustomField) => void;
+  
+  haMachines: number;
+  ecgMachines: number;
+  updateMachines: (ha: number, ecg: number) => void;
+  
   loading: boolean;
 }
 
@@ -29,6 +34,8 @@ const SettingsContext = createContext<SettingsContextType | undefined>(undefined
 export function SettingsProvider({ children }: { children: React.ReactNode }) {
   const [departments, setDepartments] = useState<string[]>(defaultDepartments);
   const [functionFields, setFunctionFields] = useState<Record<string, CustomField[]>>({});
+  const [haMachines, setHaMachines] = useState<number>(1);
+  const [ecgMachines, setEcgMachines] = useState<number>(2);
   const [isAuthReady, setIsAuthReady] = useState(false);
   const [loading, setLoading] = useState(true);
 
@@ -52,16 +59,22 @@ export function SettingsProvider({ children }: { children: React.ReactNode }) {
         console.log("Settings data from Firestore:", data);
         setDepartments(data.departments || defaultDepartments);
         setFunctionFields(data.functionFields || {});
+        setHaMachines(data.haMachines !== undefined ? data.haMachines : 1);
+        setEcgMachines(data.ecgMachines !== undefined ? data.ecgMachines : 2);
       } else {
         console.log("Settings document does not exist. Using defaults.");
         setDepartments(defaultDepartments);
         setFunctionFields({});
+        setHaMachines(1);
+        setEcgMachines(2);
         
         // Only initialize on server if we are sure it's not a cache miss
         if (!fromCache) {
           setDoc(settingsRef, {
             departments: defaultDepartments,
-            functionFields: {}
+            functionFields: {},
+            haMachines: 1,
+            ecgMachines: 2
           }).catch(err => console.error("Error initializing settings:", err));
         }
       }
@@ -74,8 +87,8 @@ export function SettingsProvider({ children }: { children: React.ReactNode }) {
     return () => unsubscribe();
   }, [isAuthReady]);
 
-  const saveSettings = async (newDepartments: string[], newFunctionFields: Record<string, CustomField[]>) => {
-    console.log("saveSettings called with:", { newDepartments, newFunctionFields, isAuthReady });
+  const saveSettings = async (newDepartments: string[], newFunctionFields: Record<string, CustomField[]>, newHa: number, newEcg: number) => {
+    console.log("saveSettings called with:", { newDepartments, newFunctionFields, newHa, newEcg, isAuthReady });
     if (!isAuthReady) {
       console.log("saveSettings aborted because not ready");
       return;
@@ -84,7 +97,9 @@ export function SettingsProvider({ children }: { children: React.ReactNode }) {
       console.log("Attempting to save to Firestore...");
       await setDoc(doc(db, 'app_settings', 'settings'), {
         departments: newDepartments,
-        functionFields: newFunctionFields
+        functionFields: newFunctionFields,
+        haMachines: newHa,
+        ecgMachines: newEcg
       }, { merge: true });
       console.log("Successfully saved settings to Firestore");
     } catch (error) {
@@ -92,24 +107,30 @@ export function SettingsProvider({ children }: { children: React.ReactNode }) {
     }
   };
 
+  const updateMachines = (ha: number, ecg: number) => {
+    setHaMachines(ha);
+    setEcgMachines(ecg);
+    saveSettings(departments, functionFields, ha, ecg);
+  };
+
   const addDepartment = (dept: string) => {
     if (!departments.includes(dept)) {
       const newDepartments = [...departments, dept];
       setDepartments(newDepartments);
-      saveSettings(newDepartments, functionFields);
+      saveSettings(newDepartments, functionFields, haMachines, ecgMachines);
     }
   };
 
   const removeDepartment = (dept: string) => {
     const newDepartments = departments.filter(d => d !== dept);
     setDepartments(newDepartments);
-    saveSettings(newDepartments, functionFields);
+    saveSettings(newDepartments, functionFields, haMachines, ecgMachines);
   };
 
   const updateDepartment = (oldDept: string, newDept: string) => {
     const newDepartments = departments.map(d => d === oldDept ? newDept : d);
     setDepartments(newDepartments);
-    saveSettings(newDepartments, functionFields);
+    saveSettings(newDepartments, functionFields, haMachines, ecgMachines);
   };
 
   const addField = (functionId: string, field: CustomField) => {
@@ -118,7 +139,7 @@ export function SettingsProvider({ children }: { children: React.ReactNode }) {
       [functionId]: [...(functionFields[functionId] || []), field]
     };
     setFunctionFields(newFunctionFields);
-    saveSettings(departments, newFunctionFields);
+    saveSettings(departments, newFunctionFields, haMachines, ecgMachines);
   };
 
   const removeField = (functionId: string, fieldId: string) => {
@@ -127,7 +148,7 @@ export function SettingsProvider({ children }: { children: React.ReactNode }) {
       [functionId]: (functionFields[functionId] || []).filter(f => f.id !== fieldId)
     };
     setFunctionFields(newFunctionFields);
-    saveSettings(departments, newFunctionFields);
+    saveSettings(departments, newFunctionFields, haMachines, ecgMachines);
   };
 
   const updateField = (functionId: string, fieldId: string, field: CustomField) => {
@@ -136,7 +157,7 @@ export function SettingsProvider({ children }: { children: React.ReactNode }) {
       [functionId]: (functionFields[functionId] || []).map(f => f.id === fieldId ? field : f)
     };
     setFunctionFields(newFunctionFields);
-    saveSettings(departments, newFunctionFields);
+    saveSettings(departments, newFunctionFields, haMachines, ecgMachines);
   };
 
   return (
@@ -149,6 +170,9 @@ export function SettingsProvider({ children }: { children: React.ReactNode }) {
       addField,
       removeField,
       updateField,
+      haMachines,
+      ecgMachines,
+      updateMachines,
       loading
     }}>
       {children}

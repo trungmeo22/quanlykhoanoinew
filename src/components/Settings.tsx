@@ -1,11 +1,11 @@
 import React, { useState } from 'react';
 import { useTheme } from '../context/ThemeContext';
 import { useSettings, CustomField } from '../context/SettingsContext';
-import { Moon, Sun, Palette, Building2, Plus, X, ListPlus, Edit2, Trash2 } from 'lucide-react';
+import { Moon, Sun, Palette, Building2, Plus, X, ListPlus, Edit2, Trash2, Monitor } from 'lucide-react';
 
 export default function Settings() {
   const { themeColor, setThemeColor, themeMode, setThemeMode } = useTheme();
-  const { departments, addDepartment, removeDepartment, updateDepartment, functionFields, addField, removeField, loading } = useSettings();
+  const { departments, addDepartment, removeDepartment, updateDepartment, functionFields, addField, removeField, haMachines, ecgMachines, updateMachines, loading } = useSettings();
 
   const [newDept, setNewDept] = useState('');
   const [editingDept, setEditingDept] = useState<string | null>(null);
@@ -16,6 +16,22 @@ export default function Settings() {
   const [newFieldName, setNewFieldName] = useState('');
   const [newFieldType, setNewFieldType] = useState<'text' | 'number' | 'date' | 'textarea'>('text');
   const [newFieldRequired, setNewFieldRequired] = useState(false);
+
+  // Machines state
+  const [tempHaMachines, setTempHaMachines] = useState(haMachines.toString());
+  const [tempEcgMachines, setTempEcgMachines] = useState(ecgMachines.toString());
+
+  // Update temp states when context changes
+  React.useEffect(() => {
+    setTempHaMachines(haMachines.toString());
+    setTempEcgMachines(ecgMachines.toString());
+  }, [haMachines, ecgMachines]);
+
+  const handleUpdateMachines = () => {
+    const ha = parseInt(tempHaMachines) || 0;
+    const ecg = parseInt(tempEcgMachines) || 0;
+    updateMachines(ha, ecg);
+  };
 
   const colors = [
     { id: 'blue', name: 'Xanh dương (Mặc định)', class: 'bg-blue-500' },
@@ -209,6 +225,44 @@ export default function Settings() {
         </div>
 
         <div className="space-y-8">
+          {/* Machines Management */}
+          <div className="bg-white dark:bg-gray-800 rounded-2xl shadow-sm border border-gray-200 dark:border-gray-700 p-6">
+            <h3 className="text-lg font-semibold text-gray-900 dark:text-white mb-4 flex items-center">
+              <Monitor className="w-5 h-5 mr-2" />
+              Quản lý máy Holter
+            </h3>
+            <div className="grid grid-cols-2 gap-4">
+              <div>
+                <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-2">Số lượng Holter HA</label>
+                <input
+                  type="number"
+                  value={tempHaMachines}
+                  onChange={(e) => setTempHaMachines(e.target.value)}
+                  min="0"
+                  className="w-full px-4 py-2.5 bg-gray-50 dark:bg-gray-900 border border-gray-200 dark:border-gray-700 rounded-xl focus:ring-2 focus:ring-primary-500 outline-none dark:text-white"
+                />
+              </div>
+              <div>
+                <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-2">Số lượng Holter ECG</label>
+                <input
+                  type="number"
+                  value={tempEcgMachines}
+                  onChange={(e) => setTempEcgMachines(e.target.value)}
+                  min="0"
+                  className="w-full px-4 py-2.5 bg-gray-50 dark:bg-gray-900 border border-gray-200 dark:border-gray-700 rounded-xl focus:ring-2 focus:ring-primary-500 outline-none dark:text-white"
+                />
+              </div>
+            </div>
+            <div className="mt-4 flex justify-end">
+              <button
+                onClick={handleUpdateMachines}
+                className="px-4 py-2 bg-primary-600 hover:bg-primary-700 text-white rounded-lg transition-colors text-sm font-medium shadow-sm"
+              >
+                Cập nhật số máy
+              </button>
+            </div>
+          </div>
+
           {/* Custom Fields Management */}
           <div className="bg-white dark:bg-gray-800 rounded-2xl shadow-sm border border-gray-200 dark:border-gray-700 p-6">
             <h3 className="text-lg font-semibold text-gray-900 dark:text-white mb-4 flex items-center">

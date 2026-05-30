@@ -3,9 +3,11 @@ import { BarChart2 } from 'lucide-react';
 import { useHolter } from '../context/HolterContext';
 import { format, addHours, parseISO } from 'date-fns';
 import { HolterRecord } from '../types';
+import { useSettings } from '../context/SettingsContext';
 
 export default function HolterTracking() {
   const { haRecords, ecgRecords } = useHolter();
+  const { haMachines, ecgMachines } = useSettings();
 
   const calculateStats = (records: HolterRecord[], totalMachines: number) => {
     const relevantRecords = records.filter(r => r.status === 'Đang lắp' || r.status === 'Chưa lắp');
@@ -83,8 +85,8 @@ export default function HolterTracking() {
     return { dangDeo, dangCho, mayTrong, khiNaoTrong };
   };
 
-  const haStats = useMemo(() => calculateStats(haRecords, 1), [haRecords]);
-  const ecgStats = useMemo(() => calculateStats(ecgRecords, 2), [ecgRecords]);
+  const haStats = useMemo(() => calculateStats(haRecords, haMachines), [haRecords, haMachines]);
+  const ecgStats = useMemo(() => calculateStats(ecgRecords, ecgMachines), [ecgRecords, ecgMachines]);
 
   return (
     <div className="bg-white dark:bg-gray-800 rounded-xl shadow-sm border border-gray-100 dark:border-gray-700 overflow-hidden">
