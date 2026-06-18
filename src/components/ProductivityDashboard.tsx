@@ -37,6 +37,7 @@ export default function ProductivityDashboard() {
   const [isTargetsFormOpen, setIsTargetsFormOpen] = useState(false);
   const [isAvgDaysFormOpen, setIsAvgDaysFormOpen] = useState(false);
   const [visibleStatsCount, setVisibleStatsCount] = useState(3);
+  const [deleteConfirmId, setDeleteConfirmId] = useState<string | null>(null);
 
   const [statsFormData, setStatsFormData] = useState<Partial<DailyStatisticsReport>>({
     date: format(new Date(), 'yyyy-MM-dd'),
@@ -358,7 +359,7 @@ export default function ProductivityDashboard() {
                   <button onClick={() => handleEditStats(r)} className="p-2 text-primary-600 hover:bg-primary-50 dark:hover:bg-primary-900/30 rounded-lg transition-colors">
                     <Edit2 className="w-4 h-4" />
                   </button>
-                  <button onClick={() => deleteStatsReport(r.id)} className="p-2 text-red-600 hover:bg-red-50 dark:hover:bg-red-900/30 rounded-lg transition-colors">
+                  <button onClick={() => setDeleteConfirmId(r.id)} className="p-2 text-red-600 hover:bg-red-50 dark:hover:bg-red-900/30 rounded-lg transition-colors">
                     <Trash2 className="w-4 h-4" />
                   </button>
                 </td>
@@ -555,6 +556,38 @@ export default function ProductivityDashboard() {
                 <button type="submit" className="px-4 py-2 bg-primary-600 text-white rounded-xl font-bold">Lưu</button>
               </div>
             </form>
+          </div>
+        </div>
+      )}
+
+      {/* Delete Confirmation Modal */}
+      {deleteConfirmId && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-gray-900/50 backdrop-blur-sm">
+          <div className="bg-white dark:bg-gray-800 rounded-2xl shadow-xl w-full max-w-sm overflow-hidden transform transition-all duration-200 scale-100 animate-in zoom-in-95">
+            <div className="p-6 text-center">
+              <div className="w-16 h-16 bg-red-100 dark:bg-red-900/30 text-red-600 dark:text-red-400 rounded-full flex items-center justify-center mx-auto mb-4">
+                <AlertTriangle className="w-8 h-8" />
+              </div>
+              <h3 className="text-xl font-bold text-gray-900 dark:text-white mb-2">Xác nhận xóa</h3>
+              <p className="text-gray-500 dark:text-gray-400">Bạn có đồng ý xóa không?</p>
+            </div>
+            <div className="p-5 bg-gray-50 dark:bg-gray-800/50 flex gap-3">
+              <button
+                onClick={() => setDeleteConfirmId(null)}
+                className="flex-1 px-4 py-3 bg-white dark:bg-gray-800 border border-gray-200 dark:border-gray-600 text-gray-700 dark:text-gray-300 rounded-xl font-bold hover:bg-gray-50 dark:hover:bg-gray-700 transition-colors"
+              >
+                Hủy
+              </button>
+              <button
+                onClick={() => {
+                  deleteStatsReport(deleteConfirmId);
+                  setDeleteConfirmId(null);
+                }}
+                className="flex-1 px-4 py-3 bg-red-600 hover:bg-red-700 text-white rounded-xl font-bold transition-colors shadow-sm"
+              >
+                Đồng ý
+              </button>
+            </div>
           </div>
         </div>
       )}
