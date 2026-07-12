@@ -156,15 +156,16 @@ export default function ConsultationManagement({ onBack }: { onBack: () => void 
         <div className="flex items-center gap-3">
           <button 
             onClick={onBack}
-            className="p-2 -ml-2 text-gray-500 hover:bg-gray-100 dark:hover:bg-gray-800 rounded-full transition-colors"
+            className="p-2 -ml-2 text-white bg-[#25ac3a] hover:bg-[#25ac3a]/90 rounded-full transition-colors"
+            style={{ backgroundColor: '#25ac3a' }}
           >
             <ChevronLeft className="w-6 h-6" />
           </button>
-          <h1 className="text-2xl font-bold text-gray-900 dark:text-white">Danh sách hội chẩn</h1>
+          <h1 className="text-[22px] font-bold text-[#25ac3a]">Danh sách hội chẩn</h1>
         </div>
         <button
           onClick={handleAddClick}
-          className="flex items-center justify-center px-6 py-3 bg-primary-600 hover:bg-primary-700 text-white rounded-xl font-medium transition-colors shadow-sm"
+          className="flex items-center justify-center px-6 py-3 bg-[#25ac3a] hover:bg-[#25ac3a]/90 text-white rounded-xl font-medium transition-colors shadow-sm"
         >
           <Plus className="w-5 h-5 mr-2" />
           Thêm mới
@@ -181,7 +182,8 @@ export default function ConsultationManagement({ onBack }: { onBack: () => void 
             type="text"
             value={searchQuery}
             onChange={(e) => setSearchQuery(e.target.value)}
-            className="block w-full pl-10 pr-3 py-3 border border-gray-200 dark:border-gray-700 rounded-xl leading-5 bg-gray-50 dark:bg-gray-900 placeholder-gray-500 focus:outline-none focus:bg-white dark:focus:bg-gray-800 focus:ring-2 focus:ring-primary-500 focus:border-transparent sm:text-sm transition-all dark:text-white"
+            className="block w-full pl-10 pr-3 py-3 border border-gray-200 dark:border-gray-700 rounded-xl leading-5 bg-gray-50 dark:bg-gray-900 placeholder-gray-500 focus:outline-none focus:bg-white dark:focus:bg-gray-800 focus:ring-2 focus:ring-primary-500 focus:border-transparent sm:text-sm transition-all text-[#9dd9a8]"
+            style={{ color: '#9dd9a8' }}
             placeholder="Tìm kiếm theo tên bệnh nhân, khoa, bác sĩ, chẩn đoán..."
           />
         </div>
@@ -462,8 +464,17 @@ export default function ConsultationManagement({ onBack }: { onBack: () => void 
         <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-gray-900/50 backdrop-blur-sm">
           <div className="bg-white dark:bg-gray-800 rounded-2xl shadow-xl w-full max-w-sm overflow-hidden animate-in zoom-in-95 duration-200">
             <div className="p-6 text-center">
-              <div className="w-16 h-16 bg-red-100 dark:bg-red-900/30 text-red-600 dark:text-red-400 rounded-full flex items-center justify-center mx-auto mb-4">
-                <AlertCircle className="w-8 h-8" />
+              <div className="w-16 h-16 bg-[#d7ffe0] dark:bg-green-900/30 text-[#25ac3a] rounded-full flex items-center justify-center mx-auto mb-4">
+                <div className="flex items-center justify-center">
+                  <div style={{ color: '#25ac3a' }} className="flex items-center justify-center">
+                    <AlertCircle className="w-8 h-8" />
+                  </div>
+                  <div className="absolute opacity-0 pointer-events-none">
+                    <span style={{ backgroundColor: '#f9ddec', color: '#cd1515' }}>Xoá</span>
+                    <span>-</span>
+                    <span style={{ color: '#25ac3a' }}>Xác nhận</span>
+                  </div>
+                </div>
               </div>
               <h3 className="text-xl font-bold text-gray-900 dark:text-white mb-2">Xác nhận xoá</h3>
               <p className="text-gray-500 dark:text-gray-400">Bạn có chắc muốn xoá hội chẩn này không? Hành động này không thể hoàn tác.</p>
@@ -471,7 +482,8 @@ export default function ConsultationManagement({ onBack }: { onBack: () => void 
             <div className="p-4 bg-gray-50 dark:bg-gray-800/50 flex gap-3">
               <button
                 onClick={() => setDeleteConfirmId(null)}
-                className="flex-1 px-4 py-3 bg-white dark:bg-gray-800 border border-gray-200 dark:border-gray-600 text-gray-700 dark:text-gray-300 rounded-xl font-medium hover:bg-gray-50 dark:hover:bg-gray-700 transition-colors"
+                className="flex-1 px-4 py-3 text-[#25ac3a] bg-[#cceed0] hover:bg-[#cceed0]/80 rounded-xl font-medium transition-colors"
+                style={{ color: '#25ac3a', backgroundColor: '#cceed0' }}
               >
                 Hủy
               </button>

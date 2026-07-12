@@ -115,11 +115,11 @@ export default function WeeklyTaskList() {
   return (
     <div className="mt-8 bg-white dark:bg-gray-800 rounded-2xl shadow-sm border border-gray-200 dark:border-gray-700 overflow-hidden">
       <div className="p-4 sm:p-6 border-b border-gray-200 dark:border-gray-700 flex justify-between items-center bg-gray-50 dark:bg-gray-800/50">
-        <h2 className="text-lg font-bold text-gray-900 dark:text-white">Công Việc Tuần</h2>
+        <h2 className="text-lg font-bold text-[#00ba19]">Công Việc Tuần</h2>
         {!isAdding && (
           <button
             onClick={() => { setIsAdding(true); setEditingId(null); resetForm(); }}
-            className="inline-flex items-center px-4 py-2 border border-transparent text-sm font-medium rounded-xl shadow-sm text-white bg-primary-600 hover:bg-primary-700 focus:outline-none focus:ring-2 focus:ring-offset-2 focus:ring-primary-500 transition-colors"
+            className="inline-flex items-center px-4 py-2 border border-transparent text-sm font-medium rounded-xl shadow-sm text-white bg-[#00ba19] hover:bg-[#00ba19]/90 focus:outline-none focus:ring-2 focus:ring-offset-2 focus:ring-[#00ba19]/50 transition-colors"
           >
             <Plus className="w-4 h-4 mr-1.5" /> Báo công việc tuần
           </button>
@@ -237,10 +237,10 @@ export default function WeeklyTaskList() {
         <table className="min-w-full divide-y divide-gray-200 dark:divide-gray-700">
           <thead className="bg-gray-50 dark:bg-gray-800/50">
             <tr>
-              <th scope="col" className="px-6 py-3 text-left text-xs font-medium text-gray-500 dark:text-gray-400 uppercase tracking-wider w-2/5">Công việc</th>
-              <th scope="col" className="px-6 py-3 text-left text-xs font-medium text-gray-500 dark:text-gray-400 uppercase tracking-wider w-1/5">Phụ trách</th>
-              <th scope="col" className="px-6 py-3 text-left text-xs font-medium text-gray-500 dark:text-gray-400 uppercase tracking-wider w-1/5">Deadline</th>
-              <th scope="col" className="px-6 py-3 text-left text-xs font-medium text-gray-500 dark:text-gray-400 uppercase tracking-wider">Trạng thái</th>
+              <th scope="col" className="px-6 py-3 text-left text-xs font-medium text-[#00ba19] uppercase tracking-wider w-2/5">Công việc</th>
+              <th scope="col" className="px-6 py-3 text-left text-xs font-medium text-[#00ba19] uppercase tracking-wider w-1/5">Phụ trách</th>
+              <th scope="col" className="px-6 py-3 text-left text-xs font-medium text-[#00ba19] uppercase tracking-wider w-1/5">Deadline</th>
+              <th scope="col" className="px-6 py-3 text-left text-xs font-medium text-[#00ba19] uppercase tracking-wider">Trạng thái</th>
               <th scope="col" className="relative px-6 py-3"><span className="sr-only">Thao tác</span></th>
             </tr>
           </thead>

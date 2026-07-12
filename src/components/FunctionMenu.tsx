@@ -3,49 +3,33 @@ import {
   Users, UserMinus, Activity, ClipboardList, 
   HeartPulse, Droplet, FileText, CalendarClock, AlertCircle 
 } from 'lucide-react';
-
-const MENU_ITEMS = [
-  { id: 'hoichan', label: 'Quản lý hội chẩn', icon: Users, color: 'bg-blue-500' },
-  { id: 'ravien', label: 'Báo ra viện', icon: UserMinus, color: 'bg-emerald-500' },
-  { id: 'dhst-moi', label: 'Báo DHST mới', icon: Activity, color: 'bg-amber-500' },
-  { id: 'dhst-ngay', label: 'Báo DHST hàng ngày', icon: ClipboardList, color: 'bg-orange-500' },
-  { id: 'holter-ha', label: 'Holter HA', icon: Activity, color: 'bg-indigo-500' },
-  { id: 'holter-ecg', label: 'Holter ECG', icon: HeartPulse, color: 'bg-rose-500' },
-  { id: 'duonghuyet', label: 'Báo đường huyết', icon: Droplet, color: 'bg-cyan-500' },
-  { id: 'cls', label: 'Báo CLS trả sau', icon: FileText, color: 'bg-violet-500' },
-  { id: 'baocaotruc', label: 'Báo cáo trực', icon: CalendarClock, color: 'bg-fuchsia-500' },
-  { id: 'benhnang', label: 'List bệnh nặng', icon: AlertCircle, color: 'bg-red-600' },
-];
+import MenuGrid from './MenuGrid';
+import { MenuItem } from '../types';
 
 interface FunctionMenuProps {
   onNavigate?: (view: string) => void;
 }
 
 export default function FunctionMenu({ onNavigate }: FunctionMenuProps) {
+  const items: MenuItem[] = [
+    { id: 'hoichan', label: 'Quản lý hội chẩn', icon: <Users className="w-6 h-6" />, color: 'bg-blue-100', action: () => onNavigate?.('hoichan'), textColor: '#104897' },
+    { id: 'ravien', label: 'Báo ra viện', icon: <UserMinus className="w-6 h-6" />, color: 'bg-emerald-100', action: () => onNavigate?.('ravien'), textColor: '#19840f' },
+    { id: 'dhst-moi', label: 'Báo DHST mới', icon: <Activity className="w-6 h-6" />, color: 'bg-amber-100', action: () => onNavigate?.('dhst-moi'), textColor: '#ba6f0b' },
+    { id: 'dhst-ngay', label: 'Báo DHST hàng ngày', icon: <ClipboardList className="w-6 h-6" />, color: 'bg-orange-100', action: () => onNavigate?.('dhst-ngay'), textColor: '#d3330f' },
+    { id: 'holter-ha', label: 'Holter HA', icon: <Activity className="w-6 h-6" />, color: 'bg-indigo-100', action: () => onNavigate?.('holter-ha'), textColor: '#225eaa', iconColor: '#3771ec' },
+    { id: 'holter-ecg', label: 'Holter ECG', icon: <HeartPulse className="w-6 h-6" />, color: 'bg-rose-100', action: () => onNavigate?.('holter-ecg'), textColor: '#e32d2d', iconColor: '#d33e65' },
+    { id: 'duonghuyet', label: 'Báo đường huyết', icon: <Droplet className="w-6 h-6" />, color: 'bg-cyan-100', action: () => onNavigate?.('duonghuyet'), textColor: '#2b66bb', iconColor: '#4c71c8' },
+    { id: 'cls', label: 'Báo CLS trả sau', icon: <FileText className="w-6 h-6" />, color: 'bg-violet-100', action: () => onNavigate?.('cls'), textColor: '#820f99', iconColor: '#7d33b2' },
+    { id: 'baocaotruc', label: 'Báo cáo trực', icon: <CalendarClock className="w-6 h-6" />, color: 'bg-fuchsia-100', action: () => onNavigate?.('baocaotruc'), textColor: '#c216a1', iconColor: '#c81e82' },
+    { id: 'benhnang', label: 'List bệnh nặng', icon: <AlertCircle className="w-6 h-6" />, color: 'bg-red-100', action: () => onNavigate?.('benhnang'), textColor: '#8b0b2f' },
+  ];
+
   return (
     <div className="mt-8">
-      <h2 className="text-lg font-bold text-gray-900 dark:text-white border-b border-gray-200 dark:border-gray-700 pb-2 mb-6">
+      <h2 className="text-lg font-bold text-[#00ba19] border-b border-gray-200 dark:border-gray-700 pb-2 mb-6">
         Chức Năng Chính
       </h2>
-      <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 gap-4">
-        {MENU_ITEMS.map((item) => {
-          const Icon = item.icon;
-          return (
-            <button
-              key={item.id}
-              onClick={() => onNavigate && onNavigate(item.id)}
-              className="flex flex-col items-center justify-center p-4 bg-white dark:bg-gray-800 rounded-2xl shadow-sm border border-gray-100 dark:border-gray-700 hover:shadow-md hover:-translate-y-1 transition-all active:scale-95"
-            >
-              <div className={`${item.color} text-white p-3 rounded-xl mb-3 shadow-sm`}>
-                <Icon className="w-6 h-6" />
-              </div>
-              <span className="text-sm font-medium text-gray-700 dark:text-gray-200 text-center leading-tight">
-                {item.label}
-              </span>
-            </button>
-          );
-        })}
-      </div>
+      <MenuGrid items={items} />
     </div>
   );
 }

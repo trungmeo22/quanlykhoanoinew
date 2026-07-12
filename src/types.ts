@@ -1,3 +1,5 @@
+import React from 'react';
+
 export type HolterStatus = 'Chưa lắp' | 'Đang lắp' | 'Đã tháo' | 'Khác';
 
 export interface HolterRecord {
@@ -141,4 +143,14 @@ export interface CriticalPatient {
   diagnosis: string;
   note: string;
   createdAt: string; // ISO string for sorting
+}
+
+export interface MenuItem {
+  id: string;
+  label: string;
+  icon: React.ReactNode;
+  color: string;
+  action: () => void;
+  textColor?: string;
+  iconColor?: string;
 }

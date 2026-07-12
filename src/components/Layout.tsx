@@ -1,5 +1,6 @@
 import React, { useState } from 'react';
 import { Menu, X, LayoutDashboard, BarChart2, AlertCircle, Settings, LogOut, Users } from 'lucide-react';
+import NavDrawer from './NavDrawer';
 
 interface LayoutProps {
   children: React.ReactNode;
@@ -74,7 +75,7 @@ export default function Layout({ children, onLogout, currentView, setCurrentView
                   } group flex items-center px-4 py-3 text-base font-medium rounded-md w-full transition-colors`}
                   title={!isSidebarOpen ? item.label : undefined}
                 >
-                  <Icon className="flex-shrink-0 h-6 w-6" aria-hidden="true" />
+                  <Icon className="flex-shrink-0 h-6 w-6 text-[#00ba19]" aria-hidden="true" />
                   {isSidebarOpen && <span className="ml-4">{item.label}</span>}
                 </button>
               );
@@ -89,57 +90,33 @@ export default function Layout({ children, onLogout, currentView, setCurrentView
         </div>
       </div>
 
-      {/* Mobile Sidebar Overlay */}
-      {isMobileMenuOpen && (
-        <div className="fixed inset-0 bg-gray-600 bg-opacity-75 z-40 md:hidden" onClick={() => setIsMobileMenuOpen(false)} />
-      )}
-
-      {/* Mobile Sidebar */}
-      <div className={`fixed inset-y-0 left-0 z-50 w-64 bg-white dark:bg-gray-800 shadow-lg transform ${isMobileMenuOpen ? 'translate-x-0' : '-translate-x-full'} transition duration-300 ease-in-out md:hidden flex flex-col`}>
-        <div className="h-16 flex items-center justify-between px-4 border-b border-gray-100 dark:border-gray-700">
-          <button 
-            onClick={() => handleNavClick('dashboard')}
-            className="text-xl font-bold text-gray-900 dark:text-white hover:text-primary-600 transition-colors"
-          >
-            Khoa Nội
-          </button>
-          <button onClick={() => setIsMobileMenuOpen(false)} className="p-2 text-gray-400 hover:text-gray-500">
-            <X className="h-6 w-6" />
-          </button>
-        </div>
-        <nav className="flex-1 pt-5 px-2 space-y-1">
-          {navItems.map((item) => {
-            const Icon = item.icon;
-            return (
-              <button key={item.id} onClick={() => handleNavClick(item.id)} className="group flex items-center px-4 py-3 text-base font-medium rounded-md w-full text-gray-600 dark:text-gray-300 hover:bg-gray-50 dark:hover:bg-gray-700">
-                <Icon className="mr-4 h-6 w-6" />
-                {item.label}
-              </button>
-            );
-          })}
-        </nav>
-        <div className="border-t border-gray-200 dark:border-gray-700 p-4">
-          <button onClick={onLogout} className="flex items-center w-full text-gray-600 dark:text-gray-300 hover:text-red-500 transition-colors px-4 py-3 text-base font-medium rounded-md">
-            <LogOut className="h-6 w-6 mr-4" />
-            <span>Đăng xuất</span>
-          </button>
-        </div>
+      {/* Mobile Sidebar / NavDrawer */}
+      <div className="md:hidden">
+        <NavDrawer
+          isOpen={isMobileMenuOpen}
+          onClose={() => setIsMobileMenuOpen(false)}
+          onLogout={onLogout}
+          onNavigate={(key) => {
+            const target = key === 'bug' ? 'errors' : key;
+            handleNavClick(target);
+          }}
+        />
       </div>
 
       {/* Main Content */}
       <div className="flex-1 flex flex-col overflow-hidden">
-        <header className="bg-white dark:bg-gray-800 shadow-sm z-10 h-16 flex items-center px-4 md:px-8">
-          <button onClick={() => setIsMobileMenuOpen(true)} className="md:hidden p-2 text-gray-400 hover:text-primary-600 transition-colors">
-            <Menu className="h-6 w-6" />
+        <header className="bg-[#25ac3a] border-b border-[#141f34] shadow-sm z-10 h-16 flex items-center px-4 md:px-8" style={{ borderStyle: 'none' }}>
+          <button onClick={() => setIsMobileMenuOpen(true)} className="md:hidden p-2 text-white hover:text-white/80 transition-colors">
+            <Menu className="h-6 w-6 text-[#ffffff]" />
           </button>
           <button 
             onClick={() => handleNavClick('dashboard')}
-            className="ml-4 text-xl font-bold text-gray-900 dark:text-white md:hidden hover:text-primary-600 transition-colors"
+            className="ml-4 text-xl font-bold text-[#ffffff] md:hidden hover:text-white/80 transition-colors"
           >
             Khoa Nội
           </button>
         </header>
-        <main ref={mainRef} className="flex-1 overflow-y-auto p-4 md:p-8">
+        <main ref={mainRef} className="flex-1 overflow-y-auto p-4 md:p-8 bg-[#f2faed]">
           {children}
         </main>
       </div>
