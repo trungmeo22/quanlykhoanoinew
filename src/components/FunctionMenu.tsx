@@ -26,7 +26,7 @@ export default function FunctionMenu({ onNavigate }: FunctionMenuProps) {
 
   return (
     <div className="mt-8">
-      <h2 className="text-lg font-bold text-[#00ba19] border-b border-gray-200 dark:border-gray-700 pb-2 mb-6">
+      <h2 className="text-lg font-bold text-primary-600 dark:text-primary-400 border-b border-gray-200 dark:border-gray-700 pb-2 mb-6">
         Chức Năng Chính
       </h2>
       <MenuGrid items={items} />

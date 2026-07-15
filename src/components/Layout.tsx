@@ -75,7 +75,7 @@ export default function Layout({ children, onLogout, currentView, setCurrentView
                   } group flex items-center px-4 py-3 text-base font-medium rounded-md w-full transition-colors`}
                   title={!isSidebarOpen ? item.label : undefined}
                 >
-                  <Icon className="flex-shrink-0 h-6 w-6 text-[#00ba19]" aria-hidden="true" />
+                  <Icon className="flex-shrink-0 h-6 w-6 text-primary-600 dark:text-primary-400" aria-hidden="true" />
                   {isSidebarOpen && <span className="ml-4">{item.label}</span>}
                 </button>
               );
@@ -105,7 +105,7 @@ export default function Layout({ children, onLogout, currentView, setCurrentView
 
       {/* Main Content */}
       <div className="flex-1 flex flex-col overflow-hidden">
-        <header className="bg-[#25ac3a] border-b border-[#141f34] shadow-sm z-10 h-16 flex items-center px-4 md:px-8" style={{ borderStyle: 'none' }}>
+        <header className="bg-primary-600 border-b border-[#141f34] shadow-sm z-10 h-16 flex items-center px-4 md:px-8" style={{ borderStyle: 'none' }}>
           <button onClick={() => setIsMobileMenuOpen(true)} className="md:hidden p-2 text-white hover:text-white/80 transition-colors">
             <Menu className="h-6 w-6 text-[#ffffff]" />
           </button>
@@ -116,7 +116,7 @@ export default function Layout({ children, onLogout, currentView, setCurrentView
             Khoa Nội
           </button>
         </header>
-        <main ref={mainRef} className="flex-1 overflow-y-auto p-4 md:p-8 bg-[#f2faed]">
+        <main ref={mainRef} className="flex-1 overflow-y-auto p-4 md:p-8 bg-primary-50 dark:bg-gray-900">
           {children}
         </main>
       </div>

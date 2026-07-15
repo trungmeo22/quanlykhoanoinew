@@ -48,6 +48,17 @@ const NAV_ITEMS: NavItem[] = [
       </svg>
     ),
   },
+    {
+    key: 'settings',
+    label: 'Cài Đặt',
+    bg: 'bg-violet-100', fg: 'text-violet-600',
+    icon: (
+      <svg width="22" height="22" fill="none" stroke="currentColor" viewBox="0 0 24 24" strokeWidth={1.9} strokeLinecap="round" strokeLinejoin="round">
+        <path d="M10.325 4.317c.426-1.756 2.924-1.756 3.35 0a1.724 1.724 0 002.573 1.066c1.543-.94 3.31.826 2.37 2.37a1.724 1.724 0 001.065 2.572c1.756.426 1.756 2.924 0 3.35a1.724 1.724 0 00-1.066 2.573c.94 1.543-.826 3.31-2.37 2.37a1.724 1.724 0 00-2.572 1.065c-.426 1.756-2.924 1.756-3.35 0a1.724 1.724 0 00-2.573-1.066c-1.543.94-3.31-.826-2.37-2.37a1.724 1.724 0 00-1.065-2.572c-1.756-.426-1.756-2.924 0-3.35a1.724 1.724 0 001.066-2.573c-.94-1.543.826-3.31 2.37-2.37.996.608 2.296.07 2.572-1.065z" />
+        <path d="M15 12a3 3 0 11-6 0 3 3 0 016 0z" />
+      </svg>
+    ),
+  },
   {
     key: 'logout',
     label: 'Đăng xuất',
@@ -88,12 +99,12 @@ const NavDrawer: React.FC<NavDrawerProps> = ({ isOpen, onClose, onLogout, onNavi
 
       {/* Panel */}
       <div
-        className={`fixed top-0 left-0 bottom-0 z-[80] w-[300px] max-w-[82%] bg-white flex flex-col rounded-r-3xl overflow-hidden shadow-2xl transition-transform duration-[420ms] [transition-timing-function:cubic-bezier(.22,1,.36,1)] ${
+        className={`fixed top-0 left-0 bottom-0 z-[80] w-[300px] max-w-[82%] bg-white dark:bg-gray-800 flex flex-col rounded-r-3xl overflow-hidden shadow-2xl transition-transform duration-[420ms] [transition-timing-function:cubic-bezier(.22,1,.36,1)] ${
           isOpen ? 'translate-x-0' : '-translate-x-[102%]'
         }`}
       >
         {/* Header xanh */}
-        <div className="bg-gradient-to-br from-primary-light to-primary-dark px-[18px] py-4 flex items-center justify-between flex-shrink-0 pt-safe">
+        <div className="bg-gradient-to-br from-primary-500 to-primary-700 px-[18px] py-4 flex items-center justify-between flex-shrink-0 pt-safe">
           <div className="flex items-center gap-2.5">
             <div className="w-[42px] h-[42px] rounded-[13px] bg-white/20 flex items-center justify-center">
               <svg width="23" height="23" fill="none" stroke="#fff" viewBox="0 0 24 24" strokeWidth={2.4} strokeLinecap="round" strokeLinejoin="round">
@@ -128,7 +139,7 @@ const NavDrawer: React.FC<NavDrawerProps> = ({ isOpen, onClose, onLogout, onNavi
               <div className={`w-[42px] h-[42px] rounded-xl flex items-center justify-center flex-shrink-0 ${item.bg} ${item.fg}`}>
                 {item.icon}
               </div>
-              <span className={`flex-1 text-left text-sm font-semibold ${item.danger ? 'text-red-500' : 'text-slate-700'}`}>
+              <span className={`flex-1 text-left text-sm font-semibold ${item.danger ? 'text-red-500' : 'text-slate-700 dark:text-slate-300'}`}>
                 {item.label}
               </span>
               <svg width="18" height="18" fill="none" stroke="#cbd5c4" viewBox="0 0 24 24" strokeWidth={2.2} strokeLinecap="round" strokeLinejoin="round">
