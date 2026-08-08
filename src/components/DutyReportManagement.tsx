@@ -1,9 +1,9 @@
 import React, { useState, useEffect, useRef, useCallback } from 'react';
 import { ArrowLeft, Plus, Search, Edit2, Trash2, Save, X, AlertCircle, FileDown, User, Calendar, PlusCircle, Clock } from 'lucide-react';
-import { format, parseISO, subDays, isAfter } from 'date-fns';
+import { format, parseISO, subDays, isAfter, addDays } from 'date-fns';
 import html2pdf from 'html2pdf.js';
 import { db, auth } from '../firebase';
-import { collection, onSnapshot, addDoc, deleteDoc, doc, setDoc, query, orderBy } from 'firebase/firestore';
+import { collection, onSnapshot, addDoc, deleteDoc, doc, setDoc, query, orderBy, getDocs } from 'firebase/firestore';
 import { DutyReport, TransferPatient, ProgressPatient, NewPatient, PatientEvent } from '../types';
 import { useNavigation } from '../context/NavigationContext';
 
@@ -76,6 +76,96 @@ export default function DutyReportManagement({ onBack }: DutyReportManagementPro
 
     return () => unsubscribe();
   }, []);
+
+  const [isAutoGenerating, setIsAutoGenerating] = useState(false);
+
+  const handleAutoGenerateReport = async (selectedDateStr: string) => {
+    if (isAutoGenerating) return;
+    setIsAutoGenerating(true);
+    try {
+      const selectedDate = parseISO(selectedDateStr);
+      const prevDate = subDays(selectedDate, 1);
+      const prevDateStr = format(prevDate, 'yyyy-MM-dd');
+      const nextDate = addDays(selectedDate, 1);
+      const nextDateStr = format(nextDate, 'yyyy-MM-dd');
+
+      // Find previous day's report
+      const prevReport = reports.find(r => r.date === prevDateStr);
+      const oldVal = prevReport?.stats?.remaining || '';
+
+      // Fetch from new_vs_records (Báo DHST mới)
+      const startRange = `${selectedDateStr}T07:00`;
+      const endRange = `${nextDateStr}T07:00`;
+
+      const vsSnapshot = await getDocs(collection(db, 'new_vs_records'));
+      const vsRecords: { patientName: string; room: string; id: string; datetime: string }[] = [];
+      vsSnapshot.forEach(doc => {
+        const d = doc.data();
+        if (d.datetime && d.datetime >= startRange && d.datetime < endRange) {
+          vsRecords.push({
+            patientName: d.patientName || '',
+            room: d.room || '',
+            id: d.id || doc.id,
+            datetime: d.datetime
+          });
+        }
+      });
+
+      // De-duplicate patients
+      const seen = new Set<string>();
+      const uniquePatients: NewPatient[] = [];
+      vsRecords.forEach(rec => {
+        const cleanName = (rec.patientName || '').trim();
+        const cleanRoom = (rec.room || '').trim();
+        if (!cleanName) return;
+        const key = `${cleanName.toLowerCase()}_${cleanRoom.toLowerCase()}`;
+        if (!seen.has(key)) {
+          seen.add(key);
+          uniquePatients.push({
+            id: rec.id || Date.now().toString() + Math.random().toString(),
+            name: cleanName,
+            age: '',
+            room: cleanRoom,
+            diagnosis: ''
+          });
+        }
+      });
+
+      const newValCount = uniquePatients.length;
+      const oldNum = parseInt(oldVal) || 0;
+      const remainingVal = (oldNum + newValCount).toString();
+
+      // Keep ID if we are currently in edit mode
+      const currentId = formData.id;
+
+      setFormData({
+        id: currentId,
+        date: selectedDateStr,
+        doctor: 'Bs',
+        nurses: '',
+        stats: {
+          old: oldVal,
+          in: newValCount.toString(),
+          out: '',
+          transferDept: '',
+          transferHosp: '',
+          remaining: ''
+        },
+        transferPatients: [],
+        progressPatients: [],
+        newPatients: uniquePatients,
+        otherIssues: DEFAULT_OTHER_ISSUES,
+        signature: ''
+      });
+
+      setShowForm(true);
+    } catch (err) {
+      console.error("Error auto-generating report:", err);
+      alert("Có lỗi xảy ra khi tự động tạo báo cáo trực");
+    } finally {
+      setIsAutoGenerating(false);
+    }
+  };
 
   // Effect to trigger PDF generation after state update
   useEffect(() => {
@@ -442,12 +532,24 @@ export default function DutyReportManagement({ onBack }: DutyReportManagementPro
           <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
             <div>
               <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">Ngày báo cáo *</label>
-              <input
-                type="date"
-                value={formData.date}
-                onChange={(e) => setFormData({...formData, date: e.target.value})}
-                className="w-full px-4 py-2 rounded-xl border border-gray-200 dark:border-gray-600 bg-gray-50 dark:bg-gray-700 text-gray-900 dark:text-white focus:ring-2 focus:ring-primary-500 outline-none"
-              />
+              <div className="flex gap-2">
+                <input
+                  type="date"
+                  value={formData.date}
+                  onChange={(e) => setFormData({...formData, date: e.target.value})}
+                  className="flex-1 px-4 py-2 rounded-xl border border-gray-200 dark:border-gray-600 bg-gray-50 dark:bg-gray-700 text-gray-900 dark:text-white focus:ring-2 focus:ring-primary-500 outline-none"
+                />
+                <button
+                  type="button"
+                  disabled={isAutoGenerating}
+                  onClick={() => handleAutoGenerateReport(formData.date || format(new Date(), 'yyyy-MM-dd'))}
+                  className="px-3 py-2 bg-emerald-600 hover:bg-emerald-700 disabled:bg-emerald-400 text-white rounded-xl text-sm font-bold flex items-center gap-1 transition-colors shadow-sm whitespace-nowrap active:scale-95 shrink-0"
+                  title="Tự động điền dữ liệu"
+                >
+                  <Clock className="w-4 h-4 shrink-0" />
+                  <span className="hidden sm:inline">Tự điền</span>
+                </button>
+              </div>
             </div>
             <div>
               <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">Bác sĩ trực *</label>
@@ -952,11 +1054,15 @@ export default function DutyReportManagement({ onBack }: DutyReportManagementPro
             </div>
             {!showForm && !viewReportData && (
               <button
-                onClick={() => setShowForm(true)}
-                className="flex items-center justify-center px-4 py-2 bg-primary-600 text-white rounded-xl hover:bg-primary-700 transition-colors shadow-sm h-[45px]"
+                disabled={isAutoGenerating}
+                onClick={() => {
+                  resetForm();
+                  handleAutoGenerateReport(format(new Date(), 'yyyy-MM-dd'));
+                }}
+                className="flex items-center justify-center px-4 py-2 bg-primary-600 text-white rounded-xl hover:bg-primary-700 disabled:bg-primary-400 transition-colors shadow-sm h-[45px] font-semibold text-sm active:scale-95 gap-2"
               >
-                <Plus className="w-5 h-5 md:mr-2" />
-                <span className="hidden md:inline">Thêm báo cáo</span>
+                <Plus className="w-5 h-5 shrink-0" />
+                <span>Thêm báo cáo</span>
               </button>
             )}
           </div>

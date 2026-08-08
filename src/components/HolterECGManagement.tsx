@@ -40,6 +40,7 @@ export default function HolterECGManagement({ onBack }: { onBack: () => void }) 
   const [isFormOpen, setIsFormOpen] = useState(false);
   const [editingId, setEditingId] = useState<string | null>(null);
   const [collisionRecords, setCollisionRecords] = useState<HolterRecord[]>([]);
+  const [showOtherList, setShowOtherList] = useState(false);
 
   const [formData, setFormData] = useState<Partial<HolterRecord>>({
     status: 'Chưa lắp',
@@ -285,7 +286,31 @@ export default function HolterECGManagement({ onBack }: { onBack: () => void }) 
             </div>
           )}
         </div>
-        {renderGroup('Khác', groupedData['Khác'])}
+        {showOtherList ? (
+          <div className="space-y-4">
+            {renderGroup('Khác', groupedData['Khác'])}
+            <div className="text-center">
+              <button
+                type="button"
+                onClick={() => setShowOtherList(false)}
+                className="px-4 py-2 text-sm font-medium text-gray-500 hover:text-gray-700 dark:text-gray-400 dark:hover:text-gray-200 underline transition-all"
+              >
+                Thu gọn danh sách trạng thái khác
+              </button>
+            </div>
+          </div>
+        ) : (
+          <div className="text-center py-2">
+            <button 
+              type="button"
+              onClick={() => setShowOtherList(true)}
+              className="px-6 py-3 bg-white dark:bg-gray-800 border border-gray-200 dark:border-gray-700 text-sm font-semibold text-gray-700 dark:text-gray-300 rounded-xl shadow-sm hover:bg-gray-50 dark:hover:bg-gray-700 transition-all flex items-center justify-center mx-auto gap-2.5 active:scale-95"
+            >
+              <AlertCircle className="w-5 h-5 text-orange-500" />
+              Xem danh sách trạng thái khác ({groupedData['Khác'].length})
+            </button>
+          </div>
+        )}
       </div>
 
       {/* Form Modal */}
