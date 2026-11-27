@@ -59,8 +59,10 @@ export function SettingsProvider({ children }: { children: React.ReactNode }) {
         console.log("Settings data from Firestore:", data);
         setDepartments(data.departments || defaultDepartments);
         setFunctionFields(data.functionFields || {});
-        setHaMachines(data.haMachines !== undefined ? data.haMachines : 1);
-        setEcgMachines(data.ecgMachines !== undefined ? data.ecgMachines : 2);
+        const parsedHa = Number(data.haMachines);
+        const parsedEcg = Number(data.ecgMachines);
+        setHaMachines(data.haMachines !== undefined && !isNaN(parsedHa) ? parsedHa : 1);
+        setEcgMachines(data.ecgMachines !== undefined && !isNaN(parsedEcg) ? parsedEcg : 2);
       } else {
         console.log("Settings document does not exist. Using defaults.");
         setDepartments(defaultDepartments);

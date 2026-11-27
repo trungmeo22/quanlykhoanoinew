@@ -9,6 +9,7 @@ export const checkCollision = (
 ): HolterRecord[] => {
   if (!newRecord.scheduledDate) return [];
   const newStart = parseISO(newRecord.scheduledDate);
+  if (isNaN(newStart.getTime())) return [];
   const newEnd = addHours(newStart, 24);
   
   const relevantRecords = records.filter(r => 
@@ -25,7 +26,9 @@ export const checkCollision = (
   
   // Add existing records that overlap with the new record's window
   relevantRecords.forEach(r => {
+    if (!r.scheduledDate) return;
     const start = parseISO(r.scheduledDate);
+    if (isNaN(start.getTime())) return;
     const end = addHours(start, 24);
     
     // We only care about records that have any overlap with the new record's 24h window

@@ -2,6 +2,7 @@ import React, { useState, useMemo } from 'react';
 import { Plus, Search, Edit2, Trash2, ChevronLeft, AlertCircle, Clock, CheckCircle2, XCircle } from 'lucide-react';
 import { format, parseISO, addHours, subDays, startOfDay } from 'date-fns';
 import { useHolter } from '../context/HolterContext';
+import { useSettings } from '../context/SettingsContext';
 import { HolterRecord, HolterStatus } from '../types';
 import { checkCollision } from '../utils/holterUtils';
 import { db } from '../firebase';
@@ -42,6 +43,7 @@ function ActivityIcon(props: any) {
 
 export default function HolterHAManagement({ onBack }: { onBack: () => void }) {
   const { haRecords: records, setHaRecords: setRecords } = useHolter();
+  const { haMachines } = useSettings();
   const [searchQuery, setSearchQuery] = useState('');
   const [daThaoDaysLimit, setDaThaoDaysLimit] = useState(7);
   const [isFormOpen, setIsFormOpen] = useState(false);
@@ -77,7 +79,7 @@ export default function HolterHAManagement({ onBack }: { onBack: () => void }) {
   const handleSave = async (e: React.FormEvent) => {
     e.preventDefault();
     if (formData.status === 'Chưa lắp' || formData.status === 'Đang lắp') {
-      const collisions = checkCollision(formData, records, 1, editingId);
+      const collisions = checkCollision(formData, records, haMachines, editingId);
       if (collisions.length > 0) {
         setCollisionRecords(collisions);
         return;
@@ -420,7 +422,7 @@ export default function HolterHAManagement({ onBack }: { onBack: () => void }) {
               </div>
               <h3 className="text-xl font-bold text-gray-900 dark:text-white mb-2 text-center">Cảnh báo trùng lịch</h3>
               <p className="text-gray-500 dark:text-gray-400 mb-4 text-center">
-                Thời gian này đã có bệnh nhân đăng ký Holter. Vui lòng chọn thời gian khác.
+                Thời gian này đã kín lịch ({haMachines} máy Holter HA). Vui lòng chọn thời gian khác.
               </p>
               <div className="space-y-2">
                 {collisionRecords.map(r => (
