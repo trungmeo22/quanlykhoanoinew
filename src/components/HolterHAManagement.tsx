@@ -1,5 +1,5 @@
-import React, { useState, useMemo } from 'react';
-import { Plus, Search, Edit2, Trash2, ChevronLeft, AlertCircle, Clock, CheckCircle2, XCircle } from 'lucide-react';
+import React, { useState, useMemo, useEffect } from 'react';
+import { Plus, Search, Edit2, Trash2, ChevronLeft, AlertCircle, Clock, CheckCircle2, XCircle, RefreshCw } from 'lucide-react';
 import { format, parseISO, addHours, subDays, startOfDay } from 'date-fns';
 import { useHolter } from '../context/HolterContext';
 import { useSettings } from '../context/SettingsContext';
@@ -41,8 +41,15 @@ function ActivityIcon(props: any) {
   );
 }
 
+function formatScheduledDateSafe(dateStr?: string, pattern = 'HH:mm dd/MM') {
+  if (!dateStr) return '--:-- --/--';
+  const parsed = parseISO(dateStr);
+  if (isNaN(parsed.getTime())) return dateStr;
+  return format(parsed, pattern);
+}
+
 export default function HolterHAManagement({ onBack }: { onBack: () => void }) {
-  const { haRecords: records, setHaRecords: setRecords } = useHolter();
+  const { haRecords: records, loading, error, retry } = useHolter();
   const { haMachines } = useSettings();
   const [searchQuery, setSearchQuery] = useState('');
   const [daThaoDaysLimit, setDaThaoDaysLimit] = useState(7);
@@ -50,6 +57,14 @@ export default function HolterHAManagement({ onBack }: { onBack: () => void }) {
   const [editingId, setEditingId] = useState<string | null>(null);
   const [collisionRecords, setCollisionRecords] = useState<HolterRecord[]>([]);
   const [showOtherList, setShowOtherList] = useState(false);
+
+  useEffect(() => {
+    if (error) {
+      retry();
+    }
+    // Only auto-retry once on mount if listener previously failed
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
   const [formData, setFormData] = useState<Partial<HolterRecord>>({
     status: 'Chưa lắp',
@@ -69,9 +84,10 @@ export default function HolterHAManagement({ onBack }: { onBack: () => void }) {
 
   const handleEditClick = (record: HolterRecord) => {
     setEditingId(record.id);
+    const parsed = record.scheduledDate ? parseISO(record.scheduledDate) : new Date();
     setFormData({
       ...record,
-      scheduledDate: format(parseISO(record.scheduledDate), "yyyy-MM-dd'T'HH:mm")
+      scheduledDate: format(isNaN(parsed.getTime()) ? new Date() : parsed, "yyyy-MM-dd'T'HH:mm")
     });
     setIsFormOpen(true);
   };
@@ -116,9 +132,9 @@ export default function HolterHAManagement({ onBack }: { onBack: () => void }) {
         return true;
       }
       
-      return r.patientName.toLowerCase().includes(query) ||
-             r.roomOrDept.toLowerCase().includes(query) ||
-             r.status.toLowerCase().includes(query);
+      return (r.patientName || '').toLowerCase().includes(query) ||
+             (r.roomOrDept || '').toLowerCase().includes(query) ||
+             (r.status || '').toLowerCase().includes(query);
     });
   }, [records, searchQuery]);
 
@@ -218,7 +234,7 @@ export default function HolterHAManagement({ onBack }: { onBack: () => void }) {
                       <span className="hidden sm:inline text-gray-300 dark:text-gray-600">•</span>
                       <span className="text-gray-500 dark:text-gray-400 flex items-center whitespace-nowrap">
                         <Clock className="w-3.5 h-3.5 mr-1.5" />
-                        {format(parseISO(item.scheduledDate), 'HH:mm dd/MM')}
+                        {formatScheduledDateSafe(item.scheduledDate, 'HH:mm dd/MM')}
                       </span>
                     </div>
                   </div>
@@ -278,8 +294,31 @@ export default function HolterHAManagement({ onBack }: { onBack: () => void }) {
         </div>
       </div>
 
-      {/* Lists */}
-      <div className="space-y-8">
+      {/* Error / Loading Status */}
+      {error && (
+        <div className="bg-red-50 dark:bg-red-900/20 border border-red-200 dark:border-red-800 rounded-2xl p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+          <div className="flex items-start gap-3">
+            <AlertCircle className="w-5 h-5 text-red-600 dark:text-red-400 flex-shrink-0 mt-0.5" />
+            <p className="text-sm text-red-700 dark:text-red-300">{error}</p>
+          </div>
+          <button
+            type="button"
+            onClick={retry}
+            className="inline-flex items-center justify-center px-4 py-2 bg-red-600 hover:bg-red-700 text-white text-sm font-medium rounded-xl transition-colors flex-shrink-0"
+          >
+            <RefreshCw className="w-4 h-4 mr-1.5" />
+            Thử lại
+          </button>
+        </div>
+      )}
+
+      {loading && records.length === 0 ? (
+        <div className="flex flex-col items-center justify-center py-12 bg-white dark:bg-gray-800 rounded-2xl border border-gray-100 dark:border-gray-700">
+          <div className="animate-spin rounded-full h-8 w-8 border-b-2 border-primary-600 mb-3"></div>
+          <p className="text-sm text-gray-500 dark:text-gray-400">Đang tải danh sách Holter HA...</p>
+        </div>
+      ) : (
+        <div className="space-y-8">
         {renderGroup('Chưa lắp', groupedData['Chưa lắp'])}
         {renderGroup('Đang lắp', groupedData['Đang lắp'])}
         <div>
@@ -321,6 +360,7 @@ export default function HolterHAManagement({ onBack }: { onBack: () => void }) {
           </div>
         )}
       </div>
+      )}
 
       {/* Form Modal */}
       {isFormOpen && (
