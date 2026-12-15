@@ -18,9 +18,12 @@ import {
   PanelLeftOpen,
   PanelLeftClose,
   Users,
+  RefreshCw,
 } from 'lucide-react';
 import { useTheme } from '../context/ThemeContext';
 import { useWardData } from '../context/WardDataContext';
+import { useAppUpdate } from '../context/AppUpdateContext';
+import { PWAInstallButton } from './PWAInstallButton';
 import { ViewKey } from '../types';
 
 interface NavGroup {
@@ -81,6 +84,7 @@ export default function AppShell({ onLogout, children }: AppShellProps) {
     criticalPatients,
     newPatients24h,
   } = useWardData();
+  const { updateAvailable, applyUpdate } = useAppUpdate();
   const [sidebarExpanded, setSidebarExpanded] = useState(true);
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
 
@@ -241,6 +245,12 @@ export default function AppShell({ onLogout, children }: AppShellProps) {
           ))}
         </nav>
 
+        {sidebarExpanded && (
+          <div className="px-2 pb-1.5 flex justify-center shrink-0">
+            <PWAInstallButton compact />
+          </div>
+        )}
+
         <div
           className={`p-2 border-t border-[#EAE6F6]/90 dark:border-[#242640] flex shrink-0 ${
             sidebarExpanded ? 'items-center justify-between gap-1.5' : 'flex-col items-center gap-1.5'
@@ -296,6 +306,7 @@ export default function AppShell({ onLogout, children }: AppShellProps) {
           </div>
 
           <div className="flex items-center gap-2 shrink-0">
+            <PWAInstallButton compact />
             <button
               type="button"
               onClick={toggleTheme}
@@ -306,6 +317,22 @@ export default function AppShell({ onLogout, children }: AppShellProps) {
             </button>
           </div>
         </header>
+
+        {updateAvailable && (
+          <div className="bg-emerald-600 dark:bg-emerald-700 text-white px-4 py-2 flex items-center justify-between gap-3 text-xs sm:text-sm">
+            <span className="font-medium truncate">
+              Đã có phiên bản mới của ứng dụng Khoa Nội.
+            </span>
+            <button
+              type="button"
+              onClick={applyUpdate}
+              className="px-3 py-1 rounded-lg bg-white text-emerald-700 hover:bg-emerald-50 font-semibold text-xs inline-flex items-center gap-1.5 shrink-0"
+            >
+              <RefreshCw className="w-3.5 h-3.5" />
+              <span>Cập nhật ngay</span>
+            </button>
+          </div>
+        )}
 
         {/* Scrollable Workspace */}
         <main className="flex-1 w-full max-w-[1600px] mx-auto px-3.5 sm:px-5 lg:px-6 py-3.5 pb-20 lg:pb-8">

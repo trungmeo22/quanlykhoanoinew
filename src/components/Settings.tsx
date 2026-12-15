@@ -1,8 +1,11 @@
 import React, { useEffect, useState } from 'react';
-import { Plus, Trash2, Save } from 'lucide-react';
+import { Plus, Trash2, Save, RefreshCw } from 'lucide-react';
+import { format } from 'date-fns';
 import { useSettings } from '../context/SettingsContext';
 import { useToast } from '../context/ToastContext';
 import { useConfirmDelete } from '../context/ConfirmDeleteContext';
+import { useAppUpdate } from '../context/AppUpdateContext';
+import { PWAInstallButton } from './PWAInstallButton';
 import { CustomField } from '../types';
 import { AutoExpandField } from './AutoExpandField';
 import { useSubmitLock } from '../hooks/useSubmitGuard';
@@ -21,6 +24,7 @@ export default function Settings() {
   } = useSettings();
   const { showToast } = useToast();
   const { confirmDelete } = useConfirmDelete();
+  const { currentBuildId, builtAt, checking, checkNow, applyUpdate } = useAppUpdate();
 
   const [newDept, setNewDept] = useState('');
   const [haCount, setHaCount] = useState(haMachines);
@@ -278,6 +282,44 @@ export default function Settings() {
             ))}
           </div>
         )}
+      </section>
+
+      {/* PWA Install & App Version Update */}
+      <section className="bg-white dark:bg-[#111325] border border-[#EAE6F6] dark:border-[#242640] rounded-2xl p-5 space-y-3">
+        <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2">
+          <div>
+            <h3 className="text-base font-bold text-slate-900 dark:text-slate-100">
+              Ứng dụng & Phiên bản (PWA)
+            </h3>
+            <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5 font-mono tabular-nums">
+              Phiên bản: {currentBuildId} (
+              {(() => {
+                const d = new Date(builtAt);
+                return !isNaN(d.getTime()) ? format(d, 'dd/MM/yyyy HH:mm') : builtAt;
+              })()}
+              )
+            </p>
+          </div>
+          <div className="flex flex-wrap items-center gap-2">
+            <PWAInstallButton />
+            <button
+              type="button"
+              disabled={checking}
+              onClick={async () => {
+                const result = await checkNow();
+                if (result === 'latest') {
+                  showToast('Ứng dụng đang ở phiên bản mới nhất.');
+                } else if (result === 'error') {
+                  await applyUpdate();
+                }
+              }}
+              className="min-h-[40px] px-4 rounded-xl border border-[#E5E0F5] dark:border-slate-700 bg-[#FAF8FF] dark:bg-slate-950 hover:border-violet-400 text-xs sm:text-sm font-semibold text-slate-700 dark:text-slate-200 inline-flex items-center gap-2 disabled:opacity-50"
+            >
+              <RefreshCw className={`w-4 h-4 ${checking ? 'animate-spin' : ''}`} />
+              <span>{checking ? 'Đang kiểm tra...' : 'Kiểm tra & tải bản mới'}</span>
+            </button>
+          </div>
+        </div>
       </section>
     </div>
   );

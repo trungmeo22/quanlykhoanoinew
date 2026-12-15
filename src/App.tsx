@@ -6,6 +6,7 @@ import { ToastProvider } from './context/ToastContext';
 import { ConfirmDeleteProvider } from './context/ConfirmDeleteContext';
 import { SettingsProvider } from './context/SettingsContext';
 import { WardDataProvider, useWardData } from './context/WardDataContext';
+import { AppUpdateProvider } from './context/AppUpdateContext';
 import Login from './components/Login';
 import AppShell from './components/AppShell';
 import NewPatientsDrawer from './components/NewPatientsDrawer';
@@ -116,16 +117,18 @@ function AuthenticatedApp() {
 
 export default function App() {
   return (
-    <ThemeProvider>
-      <ToastProvider>
-        <ConfirmDeleteProvider>
-          <SettingsProvider>
-            <WardDataProvider>
-              <AuthenticatedApp />
-            </WardDataProvider>
-          </SettingsProvider>
-        </ConfirmDeleteProvider>
-      </ToastProvider>
-    </ThemeProvider>
+    <AppUpdateProvider>
+      <ThemeProvider>
+        <ToastProvider>
+          <ConfirmDeleteProvider>
+            <SettingsProvider>
+              <WardDataProvider>
+                <AuthenticatedApp />
+              </WardDataProvider>
+            </SettingsProvider>
+          </ConfirmDeleteProvider>
+        </ToastProvider>
+      </ThemeProvider>
+    </AppUpdateProvider>
   );
 }
