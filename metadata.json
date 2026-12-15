@@ -1,5 +1,6 @@
 {
   "name": "Quản Lý Khoa Nội",
-  "description": "Ứng dụng quản lý khoa nội bệnh viện",
-  "requestFramePermissions": []
+  "description": "Hệ thống điều hành lâm sàng Khoa Nội Tổng Hợp — quản lý bệnh nhân mới từ DHST, bệnh nhân nặng theo thời gian thực, sinh hiệu, đường huyết, Holter và báo cáo trực.",
+  "requestFramePermissions": [],
+  "majorCapabilities": []
 }

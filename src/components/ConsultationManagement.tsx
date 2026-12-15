@@ -1,496 +1,479 @@
-import React, { useState, useMemo, useEffect } from 'react';
-import { Plus, Search, Edit2, Trash2, Calendar, User, Building2, UserCircle, FileText, X, ChevronLeft, AlertCircle } from 'lucide-react';
-import { format, subDays, isWithinInterval, parseISO, startOfDay, endOfDay } from 'date-fns';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
+import { deleteDoc, doc, setDoc } from 'firebase/firestore';
+import { format, parseISO } from 'date-fns';
+import { Plus, Search, Edit2, Trash2, X } from 'lucide-react';
+import { db } from '../firebase';
+import { useWardData } from '../context/WardDataContext';
 import { useSettings } from '../context/SettingsContext';
-import { db, auth } from '../firebase';
-import { collection, onSnapshot, addDoc, deleteDoc, doc, setDoc, query, orderBy } from 'firebase/firestore';
+import { useToast } from '../context/ToastContext';
+import { useConfirmDelete } from '../context/ConfirmDeleteContext';
+import { Consultation, PatientPrefill } from '../types';
+import QuickPatientPicker from './QuickPatientPicker';
+import PatientNameAutocomplete from './PatientNameAutocomplete';
+import { AutoExpandField } from './AutoExpandField';
+import { sliceByRecentDays } from '../utils/recentDaysPagination';
+import LoadMoreDaysFooter from './LoadMoreDaysFooter';
+import { createDraftDocId, useSubmitLock } from '../hooks/useSubmitGuard';
 
-interface Consultation {
-  id: string;
-  patientName: string;
-  age: number;
-  department: string;
-  doctor: string;
-  diagnosis: string;
-  plan: string;
-  date: string;
-  customData?: Record<string, any>;
-  createdAt?: string;
-}
-
-export default function ConsultationManagement({ onBack }: { onBack: () => void }) {
+export default function ConsultationManagement() {
+  const { consultations, prefillPatient, clearPrefill } = useWardData();
   const { departments, functionFields } = useSettings();
+  const { showToast } = useToast();
+  const { confirmDelete } = useConfirmDelete();
   const customFields = functionFields['hoichan'] || [];
 
-  const [consultations, setConsultations] = useState<Consultation[]>([]);
-  const [isFormOpen, setIsFormOpen] = useState(false);
-  const [editingId, setEditingId] = useState<string | null>(null);
-  const [deleteConfirmId, setDeleteConfirmId] = useState<string | null>(null);
+  const [search, setSearch] = useState('');
+  const [visibleDays, setVisibleDays] = useState(5);
+  const [showModal, setShowModal] = useState(false);
+  const [editing, setEditing] = useState<Consultation | null>(null);
+  const [saving, setSaving] = useState(false);
+  const { runWithLock } = useSubmitLock();
+  const draftIdRef = useRef<string>('');
 
-  // Filter states
-  const [searchQuery, setSearchQuery] = useState('');
-
-  // Form states
-  const [formData, setFormData] = useState<Partial<Consultation>>({
-    date: new Date().toISOString().split('T')[0],
-    customData: {}
+  const [form, setForm] = useState({
+    patientName: '',
+    age: '',
+    department: '',
+    doctor: '',
+    diagnosis: '',
+    plan: '',
+    date: format(new Date(), 'yyyy-MM-dd'),
+    customData: {} as Record<string, any>,
   });
 
+  const applyPrefill = (p: PatientPrefill) => {
+    setForm((prev) => ({
+      ...prev,
+      patientName: p.patientName || '',
+      age: p.age || '',
+      doctor: p.doctor || '',
+      diagnosis: p.diagnosis || '',
+    }));
+  };
+
   useEffect(() => {
-    if (!auth.currentUser) return;
-    const q = query(collection(db, 'consultations'), orderBy('date', 'desc'));
-    const unsubscribe = onSnapshot(q, (snapshot) => {
-      setConsultations(snapshot.docs.map(doc => ({ ...doc.data(), id: doc.id } as Consultation)));
-    }, (error) => {
-      console.error("Error fetching consultations:", error);
-    });
+    if (prefillPatient) {
+      setEditing(null);
+      draftIdRef.current = createDraftDocId('consultations');
+      setForm({
+        patientName: prefillPatient.patientName || '',
+        age: prefillPatient.age || '',
+        department: departments[0] || '',
+        doctor: prefillPatient.doctor || '',
+        diagnosis: prefillPatient.diagnosis || '',
+        plan: '',
+        date: format(new Date(), 'yyyy-MM-dd'),
+        customData: {},
+      });
+      setShowModal(true);
+      clearPrefill();
+    }
+  }, [prefillPatient, clearPrefill, departments]);
 
-    return () => unsubscribe();
-  }, []);
+  const filtered = useMemo(() => {
+    const q = search.trim().toLowerCase();
+    if (!q) return consultations;
+    return consultations.filter(
+      (c) =>
+        c.patientName?.toLowerCase().includes(q) ||
+        c.department?.toLowerCase().includes(q) ||
+        c.doctor?.toLowerCase().includes(q) ||
+        c.diagnosis?.toLowerCase().includes(q) ||
+        c.plan?.toLowerCase().includes(q)
+    );
+  }, [consultations, search]);
 
-  const handleAddClick = () => {
-    setEditingId(null);
-    setFormData({
-      date: new Date().toISOString().split('T')[0],
+  const recentSlice = useMemo(
+    () =>
+      sliceByRecentDays(
+        filtered,
+        (c) => c.date || c.createdAt?.slice(0, 10) || '',
+        visibleDays
+      ),
+    [filtered, visibleDays]
+  );
+
+  const displayedConsultations = search.trim() ? filtered : recentSlice.visibleItems;
+
+  const openAdd = () => {
+    setEditing(null);
+    draftIdRef.current = createDraftDocId('consultations');
+    setForm({
       patientName: '',
-      age: undefined,
-      department: '',
+      age: '',
+      department: departments[0] || '',
       doctor: '',
       diagnosis: '',
       plan: '',
-      customData: {}
+      date: format(new Date(), 'yyyy-MM-dd'),
+      customData: {},
     });
-    setIsFormOpen(true);
+    setShowModal(true);
   };
 
-  const handleEditClick = (consultation: Consultation) => {
-    setEditingId(consultation.id);
-    setFormData({
-      ...consultation,
-      customData: consultation.customData || {}
+  const openEdit = (c: Consultation) => {
+    setEditing(c);
+    draftIdRef.current = c.id;
+    setForm({
+      patientName: c.patientName || '',
+      age: c.age ? String(c.age) : '',
+      department: c.department || '',
+      doctor: c.doctor || '',
+      diagnosis: c.diagnosis || '',
+      plan: c.plan || '',
+      date: c.date || format(new Date(), 'yyyy-MM-dd'),
+      customData: c.customData || {},
     });
-    setIsFormOpen(true);
-  };
-
-  const handleDeleteClick = (id: string) => {
-    setDeleteConfirmId(id);
-  };
-
-  const confirmDelete = async () => {
-    if (deleteConfirmId) {
-      try {
-        await deleteDoc(doc(db, 'consultations', deleteConfirmId));
-        setDeleteConfirmId(null);
-      } catch (error) {
-        console.error("Error deleting consultation:", error);
-      }
-    }
+    setShowModal(true);
   };
 
   const handleSave = async (e: React.FormEvent) => {
     e.preventDefault();
-    try {
-      if (editingId) {
-        const updatedConsultation = { ...formData } as Consultation;
-        await setDoc(doc(db, 'consultations', editingId), updatedConsultation);
-      } else {
-        const newConsultation = {
-          ...formData,
-          createdAt: new Date().toISOString()
-        } as Consultation;
-        await addDoc(collection(db, 'consultations'), newConsultation);
+    if (!form.patientName.trim()) return;
+    await runWithLock(async () => {
+      setSaving(true);
+      try {
+        const payload = {
+          patientName: form.patientName.trim(),
+          age: Number(form.age) || 0,
+          department: form.department.trim(),
+          doctor: form.doctor.trim(),
+          diagnosis: form.diagnosis.trim(),
+          plan: form.plan.trim(),
+          date: form.date,
+          customData: form.customData,
+          createdAt: editing?.createdAt || new Date().toISOString(),
+        };
+        const targetId = editing?.id || draftIdRef.current || createDraftDocId('consultations');
+        draftIdRef.current = targetId;
+        await setDoc(doc(db, 'consultations', targetId), payload, { merge: true });
+        showToast(editing ? 'Đã cập nhật phiếu hội chẩn.' : 'Đã lưu hồ sơ hội chẩn mới.');
+        setShowModal(false);
+      } catch (err) {
+        console.error(err);
+        showToast('Không thể lưu hội chẩn.', 'error');
+      } finally {
+        setSaving(false);
       }
-      setIsFormOpen(false);
-    } catch (error) {
-      console.error("Error saving consultation:", error);
-    }
+    });
   };
 
-  const handleCustomDataChange = (fieldId: string, value: any) => {
-    setFormData(prev => ({
-      ...prev,
-      customData: {
-        ...(prev.customData || {}),
-        [fieldId]: value
-      }
-    }));
+  const handleDelete = (c: Consultation) => {
+    confirmDelete({
+      title: 'Xóa hồ sơ hội chẩn?',
+      description: `Phiếu hội chẩn của “${c.patientName}” sẽ bị xóa vĩnh viễn. Thao tác này không thể hoàn tác.`,
+      onConfirm: async () => {
+        try {
+          await deleteDoc(doc(db, 'consultations', c.id));
+          showToast('Đã xóa bản ghi hội chẩn.');
+        } catch (err) {
+          console.error(err);
+          showToast('Không thể xóa bản ghi.', 'error');
+        }
+      },
+    });
   };
-
-  const filteredData = useMemo(() => {
-    let result = consultations;
-
-    if (!searchQuery.trim()) {
-      // Show only last 7 days when not searching
-      const sevenDaysAgo = startOfDay(subDays(new Date(), 7));
-      result = result.filter(c => parseISO(c.date) >= sevenDaysAgo);
-    } else {
-      const query = searchQuery.toLowerCase();
-      result = result.filter(c => 
-        c.patientName.toLowerCase().includes(query) ||
-        c.department.toLowerCase().includes(query) ||
-        c.doctor.toLowerCase().includes(query) ||
-        (c.diagnosis && c.diagnosis.toLowerCase().includes(query))
-      );
-    }
-
-    // Group by date
-    const grouped = result.reduce((acc, curr) => {
-      if (!acc[curr.date]) {
-        acc[curr.date] = [];
-      }
-      acc[curr.date].push(curr);
-      return acc;
-    }, {} as Record<string, Consultation[]>);
-
-    // Sort dates descending
-    return Object.keys(grouped).sort((a, b) => new Date(b).getTime() - new Date(a).getTime()).map(date => ({
-      date,
-      items: grouped[date]
-    }));
-  }, [consultations, searchQuery]);
 
   return (
-    <div className="space-y-6 animate-in fade-in duration-500 pb-20">
-      {/* Header */}
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-        <div className="flex items-center gap-3">
-          <button 
-            onClick={onBack}
-            className="p-2 -ml-2 text-white bg-primary-600 hover:bg-primary-700 rounded-full transition-colors"
-          >
-            <ChevronLeft className="w-6 h-6" />
-          </button>
-          <h1 className="text-[22px] font-bold text-primary-600 dark:text-primary-400">Danh sách hội chẩn</h1>
-        </div>
+    <div className="space-y-5">
+      <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
+        <h2 className="text-xl font-bold text-slate-900 dark:text-slate-100 tabular-nums">
+          Hội chẩn ({consultations.length})
+        </h2>
         <button
-          onClick={handleAddClick}
-          className="flex items-center justify-center px-6 py-3 bg-primary-600 hover:bg-primary-700 text-white rounded-xl font-medium transition-colors shadow-sm"
+          type="button"
+          onClick={openAdd}
+          className="min-h-[42px] px-4 rounded-xl bg-violet-600 hover:bg-violet-700 dark:bg-violet-500 dark:hover:bg-violet-400 text-white text-xs sm:text-sm font-semibold inline-flex items-center gap-1.5 self-start sm:self-auto"
         >
-          <Plus className="w-5 h-5 mr-2" />
-          Thêm mới
+          <Plus className="w-4 h-4" />
+          <span>Thêm hội chẩn</span>
         </button>
       </div>
 
-      {/* Filters */}
-      <div className="bg-white dark:bg-gray-800 p-4 rounded-2xl shadow-sm border border-gray-100 dark:border-gray-700">
+      <div className="bg-white dark:bg-[#111325] border border-[#EAE6F6] dark:border-[#242640] rounded-2xl p-3.5">
         <div className="relative">
-          <div className="absolute inset-y-0 left-0 pl-3 flex items-center pointer-events-none">
-            <Search className="h-5 w-5 text-gray-400" />
-          </div>
+          <Search className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
           <input
             type="text"
-            value={searchQuery}
-            onChange={(e) => setSearchQuery(e.target.value)}
-            className="block w-full pl-10 pr-3 py-3 border border-gray-200 dark:border-gray-700 rounded-xl leading-5 bg-gray-50 dark:bg-gray-900 placeholder-gray-500 focus:outline-none focus:bg-white dark:focus:bg-gray-800 focus:ring-2 focus:ring-primary-500 focus:border-transparent sm:text-sm transition-all text-gray-900 dark:text-gray-100"
-            placeholder="Tìm kiếm theo tên bệnh nhân, khoa, bác sĩ, chẩn đoán..."
+            value={search}
+            onChange={(e) => setSearch(e.target.value)}
+            placeholder="Tìm bệnh nhân, khoa hội chẩn, bác sĩ, chẩn đoán..."
+            className="w-full h-10 pl-10 pr-4 rounded-xl border border-[#E5E0F5] dark:border-slate-700 bg-[#FAF8FF] dark:bg-slate-950 text-sm text-slate-900 dark:text-slate-100 focus:outline-none focus:border-violet-500"
           />
         </div>
       </div>
 
-      {/* List */}
-      <div className="space-y-8">
-        {filteredData.length === 0 ? (
-          <div className="text-center py-12 bg-white dark:bg-gray-800 rounded-2xl border border-gray-100 dark:border-gray-700">
-            <p className="text-gray-500 dark:text-gray-400">Không tìm thấy dữ liệu hội chẩn.</p>
-          </div>
-        ) : (
-          filteredData.map((group) => (
-            <div key={group.date} className="space-y-3">
-              <h3 className="text-lg font-bold text-gray-900 dark:text-white flex items-center">
-                <Calendar className="w-5 h-5 mr-2 text-primary-500" />
-                Ngày {format(parseISO(group.date), 'dd/MM/yyyy')}
-              </h3>
-              
-              {/* Desktop Table */}
-              <div className="hidden md:block bg-white dark:bg-gray-800 rounded-xl shadow-sm border border-gray-100 dark:border-gray-700 overflow-hidden">
-                <table className="w-full text-left border-collapse">
-                  <thead className="bg-gray-50 dark:bg-gray-900/50">
-                    <tr>
-                      <th className="px-4 py-3 text-sm font-semibold text-gray-600 dark:text-gray-300">Bệnh nhân</th>
-                      <th className="px-4 py-3 text-sm font-semibold text-gray-600 dark:text-gray-300">Chẩn đoán</th>
-                      <th className="px-4 py-3 text-sm font-semibold text-gray-600 dark:text-gray-300">Khoa mời</th>
-                      <th className="px-4 py-3 text-sm font-semibold text-gray-600 dark:text-gray-300">Bác sĩ HC</th>
-                      {customFields.map(field => (
-                        <th key={field.id} className="px-4 py-3 text-sm font-semibold text-gray-600 dark:text-gray-300">{field.name}</th>
-                      ))}
-                      <th className="px-4 py-3 text-sm font-semibold text-gray-600 dark:text-gray-300 text-right">Thao tác</th>
-                    </tr>
-                  </thead>
-                  <tbody className="divide-y divide-gray-100 dark:divide-gray-700">
-                    {group.items.map(item => (
-                      <tr key={item.id} className="hover:bg-gray-50 dark:hover:bg-gray-700/50 transition-colors">
-                        <td className="px-4 py-3">
-                          <div className="font-medium text-gray-900 dark:text-white">{item.patientName}</div>
-                          <div className="text-sm text-gray-500 dark:text-gray-400">{item.age} tuổi</div>
-                        </td>
-                        <td className="px-4 py-3 text-gray-700 dark:text-gray-300 max-w-xs truncate" title={item.diagnosis}>{item.diagnosis || '-'}</td>
-                        <td className="px-4 py-3 text-gray-700 dark:text-gray-300">{item.department}</td>
-                        <td className="px-4 py-3 text-gray-700 dark:text-gray-300">{item.doctor}</td>
-                        {customFields.map(field => (
-                          <td key={field.id} className="px-4 py-3 text-gray-700 dark:text-gray-300 max-w-xs truncate" title={item.customData?.[field.id]}>
-                            {item.customData?.[field.id] || '-'}
-                          </td>
-                        ))}
-                        <td className="px-4 py-3 text-right">
-                          <div className="flex items-center justify-end gap-2">
-                            <button 
-                              onClick={() => handleEditClick(item)}
-                              className="p-2 text-blue-600 hover:bg-blue-50 dark:text-blue-400 dark:hover:bg-blue-900/30 rounded-lg transition-colors"
-                            >
-                              <Edit2 className="w-4 h-4" />
-                            </button>
-                            <button 
-                              onClick={() => handleDeleteClick(item.id)}
-                              className="p-2 text-red-600 hover:bg-red-50 dark:text-red-400 dark:hover:bg-red-900/30 rounded-lg transition-colors"
-                            >
-                              <Trash2 className="w-4 h-4" />
-                            </button>
-                          </div>
-                        </td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </div>
-
-              {/* Mobile Cards */}
-              <div className="md:hidden space-y-3">
-                {group.items.map(item => (
-                  <div key={item.id} className="bg-white dark:bg-gray-800 p-4 rounded-xl shadow-sm border border-gray-100 dark:border-gray-700">
-                    <div className="flex justify-between items-start mb-3">
-                      <div>
-                        <div className="font-bold text-gray-900 dark:text-white text-lg">{item.patientName}</div>
-                        <div className="text-sm text-gray-500 dark:text-gray-400">{item.age} tuổi</div>
-                      </div>
-                      <div className="flex gap-2">
-                        <button 
-                          onClick={() => handleEditClick(item)}
-                          className="p-2.5 text-blue-600 bg-blue-50 dark:text-blue-400 dark:bg-blue-900/30 rounded-xl transition-colors"
-                        >
-                          <Edit2 className="w-5 h-5" />
-                        </button>
-                        <button 
-                          onClick={() => handleDeleteClick(item.id)}
-                          className="p-2.5 text-red-600 bg-red-50 dark:text-red-400 dark:bg-red-900/30 rounded-xl transition-colors"
-                        >
-                          <Trash2 className="w-5 h-5" />
-                        </button>
-                      </div>
-                    </div>
-                    <div className="space-y-2 text-sm">
-                      {item.diagnosis && (
-                        <div className="flex items-start text-gray-700 dark:text-gray-300">
-                          <FileText className="w-4 h-4 mr-2 mt-0.5 text-gray-400 flex-shrink-0" />
-                          <span className="line-clamp-2">{item.diagnosis}</span>
-                        </div>
+      {displayedConsultations.length === 0 ? (
+        <div className="bg-white dark:bg-[#111325] border border-[#EAE6F6] dark:border-[#242640] rounded-2xl p-10 text-center">
+          <p className="text-sm text-slate-500 dark:text-slate-400">Chưa có dữ liệu</p>
+        </div>
+      ) : (
+        <div className="bg-white dark:bg-[#111325] border border-[#EAE6F6] dark:border-[#242640] rounded-2xl divide-y divide-[#F1EEF9] dark:divide-slate-800 overflow-hidden">
+          {displayedConsultations.map((c) => {
+            const parsed = c.date ? parseISO(c.date) : null;
+            const dateStr = parsed && !isNaN(parsed.getTime()) ? format(parsed, 'dd/MM/yyyy') : c.date;
+            return (
+              <div
+                key={c.id}
+                className="p-5 flex flex-col lg:flex-row lg:items-start justify-between gap-3 hover:bg-[#FAF8FF] dark:hover:bg-slate-800/30 transition-colors"
+              >
+                <div className="min-w-0 flex-1 space-y-1">
+                  <div className="flex flex-wrap items-baseline gap-x-2">
+                    <span className="text-base font-bold text-slate-900 dark:text-slate-100">
+                      {c.patientName}
+                    </span>
+                    <span className="text-xs text-slate-500 dark:text-slate-400 tabular-nums">
+                      {c.age ? `${c.age} tuổi · ` : ''}
+                      {c.department || '—'} · BS {c.doctor || '—'} · {dateStr}
+                    </span>
+                  </div>
+                  <div className="text-sm font-medium text-slate-800 dark:text-slate-200">
+                    Chẩn đoán: {c.diagnosis || '—'}
+                  </div>
+                  {c.plan && (
+                    <p className="text-xs sm:text-sm text-slate-600 dark:text-slate-400">
+                      Hướng xử trí: {c.plan}
+                    </p>
+                  )}
+                  {customFields.length > 0 && c.customData && (
+                    <div className="pt-1 flex flex-wrap gap-x-3 gap-y-0.5 text-xs text-slate-500 dark:text-slate-400">
+                      {customFields.map((f) =>
+                        c.customData?.[f.id] ? (
+                          <span key={f.id}>
+                            {f.name}: <strong className="text-slate-700 dark:text-slate-300">{c.customData[f.id]}</strong>
+                          </span>
+                        ) : null
                       )}
-                      <div className="flex items-center text-gray-700 dark:text-gray-300">
-                        <Building2 className="w-4 h-4 mr-2 text-gray-400" />
-                        {item.department}
-                      </div>
-                      <div className="flex items-center text-gray-700 dark:text-gray-300">
-                        <UserCircle className="w-4 h-4 mr-2 text-gray-400" />
-                        {item.doctor}
-                      </div>
-                      {customFields.map(field => item.customData?.[field.id] && (
-                        <div key={field.id} className="flex items-start text-gray-700 dark:text-gray-300">
-                          <span className="font-medium mr-1">{field.name}:</span>
-                          <span className="line-clamp-2">{item.customData[field.id]}</span>
-                        </div>
-                      ))}
                     </div>
-                  </div>
-                ))}
-              </div>
-            </div>
-          ))
-        )}
-      </div>
-
-      {/* Form Modal */}
-      {isFormOpen && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-gray-900/50 backdrop-blur-sm">
-          <div className="bg-white dark:bg-gray-800 rounded-2xl shadow-xl w-full max-w-lg overflow-hidden flex flex-col max-h-[90vh]">
-            <div className="flex justify-between items-center p-5 border-b border-gray-100 dark:border-gray-700">
-              <h2 className="text-xl font-bold text-gray-900 dark:text-white">
-                {editingId ? 'Sửa hội chẩn' : 'Thêm hội chẩn mới'}
-              </h2>
-              <button 
-                onClick={() => setIsFormOpen(false)}
-                className="p-2 text-gray-500 hover:bg-gray-100 dark:hover:bg-gray-700 rounded-full transition-colors"
-              >
-                <X className="w-6 h-6" />
-              </button>
-            </div>
-            
-            <div className="p-5 overflow-y-auto flex-1">
-              <form id="consultation-form" onSubmit={handleSave} className="space-y-4">
-                <div>
-                  <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">Tên bệnh nhân *</label>
-                  <input
-                    type="text"
-                    required
-                    value={formData.patientName || ''}
-                    onChange={e => setFormData({...formData, patientName: e.target.value})}
-                    className="w-full px-4 py-3 bg-gray-50 dark:bg-gray-900 border border-gray-200 dark:border-gray-700 rounded-xl focus:ring-2 focus:ring-primary-500 outline-none dark:text-white"
-                  />
-                </div>
-                
-                <div className="grid grid-cols-2 gap-4">
-                  <div>
-                    <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">Tuổi *</label>
-                    <input
-                      type="number"
-                      required
-                      min="0"
-                      value={formData.age || ''}
-                      onChange={e => setFormData({...formData, age: parseInt(e.target.value)})}
-                      className="w-full px-4 py-3 bg-gray-50 dark:bg-gray-900 border border-gray-200 dark:border-gray-700 rounded-xl focus:ring-2 focus:ring-primary-500 outline-none dark:text-white"
-                    />
-                  </div>
-                  <div>
-                    <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">Ngày hội chẩn *</label>
-                    <input
-                      type="date"
-                      required
-                      value={formData.date || ''}
-                      onChange={e => setFormData({...formData, date: e.target.value})}
-                      className="w-full px-4 py-3 bg-gray-50 dark:bg-gray-900 border border-gray-200 dark:border-gray-700 rounded-xl focus:ring-2 focus:ring-primary-500 outline-none dark:text-white"
-                    />
-                  </div>
+                  )}
                 </div>
 
-                <div>
-                  <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">Khoa mời hội chẩn *</label>
-                  <select
-                    required
-                    value={formData.department || ''}
-                    onChange={e => setFormData({...formData, department: e.target.value})}
-                    className="w-full px-4 py-3 bg-gray-50 dark:bg-gray-900 border border-gray-200 dark:border-gray-700 rounded-xl focus:ring-2 focus:ring-primary-500 outline-none dark:text-white"
+                <div className="flex items-center gap-1.5 shrink-0">
+                  <button
+                    type="button"
+                    onClick={() => openEdit(c)}
+                    className="h-9 w-9 rounded-lg border border-slate-200 dark:border-slate-700 text-slate-500 hover:text-slate-900 dark:hover:text-white inline-flex items-center justify-center"
+                    aria-label="Sửa"
                   >
-                    <option value="">Chọn khoa...</option>
-                    {departments.map(d => <option key={d} value={d}>{d}</option>)}
-                  </select>
+                    <Edit2 className="w-4 h-4" />
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => handleDelete(c)}
+                    className="h-9 w-9 rounded-lg border border-slate-200 dark:border-slate-700 text-slate-400 hover:text-red-600 inline-flex items-center justify-center"
+                    aria-label="Xóa"
+                  >
+                    <Trash2 className="w-4 h-4" />
+                  </button>
                 </div>
-
-                <div>
-                  <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">Bác sĩ hội chẩn *</label>
-                  <input
-                    type="text"
-                    required
-                    value={formData.doctor || ''}
-                    onChange={e => setFormData({...formData, doctor: e.target.value})}
-                    className="w-full px-4 py-3 bg-gray-50 dark:bg-gray-900 border border-gray-200 dark:border-gray-700 rounded-xl focus:ring-2 focus:ring-primary-500 outline-none dark:text-white"
-                  />
-                </div>
-
-                <div>
-                  <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">Chẩn đoán sau hội chẩn</label>
-                  <textarea
-                    rows={2}
-                    value={formData.diagnosis || ''}
-                    onChange={e => setFormData({...formData, diagnosis: e.target.value})}
-                    className="w-full px-4 py-3 bg-gray-50 dark:bg-gray-900 border border-gray-200 dark:border-gray-700 rounded-xl focus:ring-2 focus:ring-primary-500 outline-none dark:text-white resize-none"
-                    placeholder="Nhập chẩn đoán..."
-                  ></textarea>
-                </div>
-
-                <div>
-                  <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">Hướng xử lý</label>
-                  <textarea
-                    rows={3}
-                    value={formData.plan || ''}
-                    onChange={e => setFormData({...formData, plan: e.target.value})}
-                    className="w-full px-4 py-3 bg-gray-50 dark:bg-gray-900 border border-gray-200 dark:border-gray-700 rounded-xl focus:ring-2 focus:ring-primary-500 outline-none dark:text-white resize-none"
-                  ></textarea>
-                </div>
-
-                {customFields.length > 0 && (
-                  <div className="pt-4 border-t border-gray-100 dark:border-gray-700 space-y-4">
-                    <h3 className="text-sm font-bold text-gray-900 dark:text-white">Thông tin bổ sung</h3>
-                    {customFields.map(field => (
-                      <div key={field.id}>
-                        <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">
-                          {field.name} {field.required && '*'}
-                        </label>
-                        {field.type === 'textarea' ? (
-                          <textarea
-                            required={field.required}
-                            value={formData.customData?.[field.id] || ''}
-                            onChange={e => handleCustomDataChange(field.id, e.target.value)}
-                            rows={3}
-                            className="w-full px-4 py-3 bg-gray-50 dark:bg-gray-900 border border-gray-200 dark:border-gray-700 rounded-xl focus:ring-2 focus:ring-primary-500 outline-none dark:text-white resize-none"
-                          />
-                        ) : (
-                          <input
-                            type={field.type}
-                            required={field.required}
-                            value={formData.customData?.[field.id] || ''}
-                            onChange={e => handleCustomDataChange(field.id, field.type === 'number' ? Number(e.target.value) : e.target.value)}
-                            className="w-full px-4 py-3 bg-gray-50 dark:bg-gray-900 border border-gray-200 dark:border-gray-700 rounded-xl focus:ring-2 focus:ring-primary-500 outline-none dark:text-white"
-                          />
-                        )}
-                      </div>
-                    ))}
-                  </div>
-                )}
-              </form>
-            </div>
-            
-            <div className="p-5 border-t border-gray-100 dark:border-gray-700 flex gap-3 bg-gray-50 dark:bg-gray-800/50">
-              <button
-                type="button"
-                onClick={() => setIsFormOpen(false)}
-                className="flex-1 px-4 py-3 bg-white dark:bg-gray-800 border border-gray-200 dark:border-gray-600 text-gray-700 dark:text-gray-300 rounded-xl font-medium hover:bg-gray-50 dark:hover:bg-gray-700 transition-colors"
-              >
-                Cancel
-              </button>
-              <button
-                type="submit"
-                form="consultation-form"
-                className="flex-1 px-4 py-3 bg-primary-600 hover:bg-primary-700 text-white rounded-xl font-medium transition-colors"
-              >
-                Save
-              </button>
-            </div>
-          </div>
+              </div>
+            );
+          })}
         </div>
       )}
 
-      {/* Delete Confirm Modal */}
-      {deleteConfirmId && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-gray-900/50 backdrop-blur-sm">
-          <div className="bg-white dark:bg-gray-800 rounded-2xl shadow-xl w-full max-w-sm overflow-hidden animate-in zoom-in-95 duration-200">
-            <div className="p-6 text-center">
-              <div className="w-16 h-16 bg-primary-100 dark:bg-primary-900/30 text-primary-600 dark:text-primary-400 rounded-full flex items-center justify-center mx-auto mb-4">
-                <div className="flex items-center justify-center">
-                  <div className="flex items-center justify-center">
-                    <AlertCircle className="w-8 h-8" />
+      {!search.trim() && (
+        <LoadMoreDaysFooter
+          remainingItems={recentSlice.remainingItemsCount}
+          remainingDays={recentSlice.remainingDatesCount}
+          isExpanded={visibleDays > 5}
+          itemUnit="ca"
+          onLoadMore={() => setVisibleDays((d) => d + 5)}
+          onCollapse={() => setVisibleDays(5)}
+        />
+      )}
+
+      {showModal && (
+        <div className="fixed inset-0 z-50 flex items-end sm:items-center justify-center sm:p-4">
+          <div
+            className="fixed inset-0 bg-slate-950/50 backdrop-blur-[2px]"
+            onClick={() => setShowModal(false)}
+          />
+          <div className="relative z-10 w-full sm:max-w-lg max-h-[90dvh] bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-t-3xl sm:rounded-2xl flex flex-col overflow-hidden">
+            <div className="px-4 sm:px-5 py-2.5 sm:py-3.5 border-b border-slate-200 dark:border-slate-800 flex items-center justify-between shrink-0">
+              <h3 className="text-sm sm:text-base font-bold text-slate-900 dark:text-slate-100">
+                {editing ? 'Sửa phiếu hội chẩn' : 'Thêm phiếu hội chẩn mới'}
+              </h3>
+              <button
+                type="button"
+                onClick={() => setShowModal(false)}
+                className="p-1 text-slate-400 hover:text-slate-700"
+              >
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+
+            <form onSubmit={handleSave} className="flex-1 min-h-0 flex flex-col overflow-hidden">
+              <div className="p-3.5 sm:p-5 overflow-y-auto space-y-2.5 sm:space-y-3.5 flex-1 min-h-0">
+                {!editing && <QuickPatientPicker source="present" onSelect={applyPrefill} />}
+
+                <div className="grid grid-cols-12 gap-2 sm:gap-3">
+                  <div className="col-span-9 sm:col-span-8">
+                    <label className="block text-[11px] sm:text-xs font-medium text-slate-600 dark:text-slate-400 mb-1">
+                      Họ tên bệnh nhân *
+                    </label>
+                    <PatientNameAutocomplete
+                      required
+                      value={form.patientName}
+                      onChange={(val) => setForm((prev) => ({ ...prev, patientName: val }))}
+                      onSelectPatient={applyPrefill}
+                      openOnFocus={!editing}
+                      className="w-full h-9 sm:h-10 px-3 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 text-sm text-slate-900 dark:text-slate-100 focus:outline-none focus:border-violet-500"
+                    />
                   </div>
-                  <div className="absolute opacity-0 pointer-events-none">
-                    <span style={{ backgroundColor: '#f9ddec', color: '#cd1515' }}>Xoá</span>
-                    <span>-</span>
-                    <span>Xác nhận</span>
+                  <div className="col-span-3 sm:col-span-4">
+                    <label className="block text-[11px] sm:text-xs font-medium text-slate-600 dark:text-slate-400 mb-1">
+                      Tuổi
+                    </label>
+                    <input
+                      type="number"
+                      value={form.age}
+                      onChange={(e) => setForm({ ...form, age: e.target.value })}
+                      className="w-full h-9 sm:h-10 px-2.5 sm:px-3 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 text-sm font-mono text-slate-900 dark:text-slate-100"
+                    />
                   </div>
                 </div>
+
+                <div className="grid grid-cols-2 sm:grid-cols-3 gap-2 sm:gap-3">
+                  <div>
+                    <label className="block text-[11px] sm:text-xs font-medium text-slate-600 dark:text-slate-400 mb-1">
+                      Khoa hội chẩn
+                    </label>
+                    <select
+                      value={form.department}
+                      onChange={(e) => setForm({ ...form, department: e.target.value })}
+                      className="w-full h-9 sm:h-10 px-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 text-xs sm:text-sm text-slate-900 dark:text-slate-100"
+                    >
+                      <option value="">Chọn khoa...</option>
+                      {departments.map((d) => (
+                        <option key={d} value={d}>
+                          {d}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                  <div>
+                    <label className="block text-[11px] sm:text-xs font-medium text-slate-600 dark:text-slate-400 mb-1">
+                      Bác sĩ hội chẩn
+                    </label>
+                    <AutoExpandField
+                      value={form.doctor}
+                      onChange={(e) => setForm({ ...form, doctor: e.target.value })}
+                      className="w-full h-9 sm:h-10 px-2.5 sm:px-3 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 text-sm text-slate-900 dark:text-slate-100"
+                    />
+                  </div>
+                  <div className="col-span-2 sm:col-span-1">
+                    <label className="block text-[11px] sm:text-xs font-medium text-slate-600 dark:text-slate-400 mb-1">
+                      Ngày
+                    </label>
+                    <input
+                      type="date"
+                      required
+                      value={form.date}
+                      onChange={(e) => setForm({ ...form, date: e.target.value })}
+                      className="w-full h-9 sm:h-10 px-2.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 text-xs sm:text-sm font-mono text-slate-900 dark:text-slate-100"
+                    />
+                  </div>
+                </div>
+
+                <div>
+                  <label className="block text-[11px] sm:text-xs font-medium text-slate-600 dark:text-slate-400 mb-1">
+                    Chẩn đoán
+                  </label>
+                  <AutoExpandField
+                    allowNewlines
+                    value={form.diagnosis}
+                    onChange={(e) => setForm({ ...form, diagnosis: e.target.value })}
+                    className="w-full h-9 sm:h-10 px-3 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 text-sm text-slate-900 dark:text-slate-100"
+                  />
+                </div>
+
+                <div>
+                  <label className="block text-[11px] sm:text-xs font-medium text-slate-600 dark:text-slate-400 mb-1">
+                    Hướng xử trí / Kế hoạch
+                  </label>
+                  <AutoExpandField
+                    collapsedRows={2}
+                    allowNewlines
+                    value={form.plan}
+                    onChange={(e) => setForm({ ...form, plan: e.target.value })}
+                    className="w-full p-2.5 sm:p-3 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 text-sm text-slate-900 dark:text-slate-100"
+                  />
+                </div>
+
+                {customFields.map((field) => (
+                  <div key={field.id}>
+                    <label className="block text-[11px] sm:text-xs font-medium text-slate-600 dark:text-slate-400 mb-1">
+                      {field.name}
+                      {field.required ? ' *' : ''}
+                    </label>
+                    {field.type === 'select' ? (
+                      <select
+                        required={field.required}
+                        value={form.customData[field.id] || ''}
+                        onChange={(e) =>
+                          setForm({
+                            ...form,
+                            customData: { ...form.customData, [field.id]: e.target.value },
+                          })
+                        }
+                        className="w-full h-9 sm:h-10 px-3 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 text-sm text-slate-900 dark:text-slate-100"
+                      >
+                        <option value="">Chọn...</option>
+                        {(field.options || []).map((opt) => (
+                          <option key={opt} value={opt}>
+                            {opt}
+                          </option>
+                        ))}
+                      </select>
+                    ) : field.type === 'text' ? (
+                      <AutoExpandField
+                        required={field.required}
+                        allowNewlines
+                        value={form.customData[field.id] || ''}
+                        onChange={(e) =>
+                          setForm({
+                            ...form,
+                            customData: { ...form.customData, [field.id]: e.target.value },
+                          })
+                        }
+                        className="w-full h-9 sm:h-10 px-3 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 text-sm text-slate-900 dark:text-slate-100"
+                      />
+                    ) : (
+                      <input
+                        type={field.type}
+                        required={field.required}
+                        value={form.customData[field.id] || ''}
+                        onChange={(e) =>
+                          setForm({
+                            ...form,
+                            customData: { ...form.customData, [field.id]: e.target.value },
+                          })
+                        }
+                        className="w-full h-9 sm:h-10 px-3 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 text-sm text-slate-900 dark:text-slate-100"
+                      />
+                    )}
+                  </div>
+                ))}
               </div>
-              <h3 className="text-xl font-bold text-gray-900 dark:text-white mb-2">Xác nhận xoá</h3>
-              <p className="text-gray-500 dark:text-gray-400">Bạn có chắc muốn xoá hội chẩn này không? Hành động này không thể hoàn tác.</p>
-            </div>
-            <div className="p-4 bg-gray-50 dark:bg-gray-800/50 flex gap-3">
-              <button
-                onClick={() => setDeleteConfirmId(null)}
-                className="flex-1 px-4 py-3 text-primary-600 dark:text-primary-400 bg-primary-100 dark:bg-primary-900/30 hover:bg-primary-200 dark:hover:bg-primary-900/50 rounded-xl font-medium transition-colors"
-              >
-                Hủy
-              </button>
-              <button
-                onClick={confirmDelete}
-                className="flex-1 px-4 py-3 bg-red-600 hover:bg-red-700 text-white rounded-xl font-medium transition-colors"
-              >
-                Xoá
-              </button>
-            </div>
+
+              <div className="px-4 sm:px-5 py-2.5 sm:py-3 border-t border-slate-100 dark:border-slate-800 bg-white dark:bg-slate-900 flex justify-end gap-2 shrink-0 pb-safe">
+                <button
+                  type="button"
+                  onClick={() => setShowModal(false)}
+                  className="h-9 sm:h-10 px-4 rounded-xl text-sm font-medium text-slate-600 dark:text-slate-400"
+                >
+                  Hủy
+                </button>
+                <button
+                  type="submit"
+                  disabled={saving}
+                  className="h-9 sm:h-10 px-5 rounded-xl bg-violet-600 hover:bg-violet-700 dark:bg-violet-500 dark:hover:bg-violet-400 text-white text-sm font-semibold disabled:opacity-50"
+                >
+                  {saving ? 'Đang lưu...' : 'Lưu phiếu hội chẩn'}
+                </button>
+              </div>
+            </form>
           </div>
         </div>
       )}

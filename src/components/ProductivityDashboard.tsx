@@ -1,593 +1,546 @@
-import React, { useState, useMemo } from 'react';
-import { ComposedChart, BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip, Legend, ResponsiveContainer, Line, PieChart, Pie, Cell } from 'recharts';
-import { Users, UserMinus, Activity, AlertTriangle, Plus, Edit2, Settings, Trash2, Save, X, Calendar } from 'lucide-react';
-import { useProductivity } from '../context/ProductivityContext';
-import { useHolter } from '../context/HolterContext';
-import { DailyStatisticsReport, HolterRecord } from '../types';
-import { format, subDays, subWeeks, subMonths, startOfWeek, endOfWeek, startOfMonth, endOfMonth, isWithinInterval, parseISO, eachDayOfInterval } from 'date-fns';
+import React, { useMemo, useRef, useState } from 'react';
+import { format, parseISO } from 'date-fns';
+import {
+  ResponsiveContainer,
+  AreaChart,
+  Area,
+  XAxis,
+  YAxis,
+  CartesianGrid,
+  Tooltip,
+  ReferenceLine,
+} from 'recharts';
+import { Plus, SlidersHorizontal, Trash2, Edit2, X } from 'lucide-react';
+import { useWardData } from '../context/WardDataContext';
+import { useToast } from '../context/ToastContext';
+import { DailyStatisticsReport, ProductivityTargets } from '../types';
+import { createDraftDocId, useSubmitLock } from '../hooks/useSubmitGuard';
 
-const StatCard = ({ title, value, icon: Icon, colorClass, onClick }: any) => (
-  <div className="bg-white dark:bg-gray-800 rounded-2xl p-6 shadow-sm border border-gray-100 dark:border-gray-700 flex items-center cursor-pointer" onClick={onClick}>
-    <div className={`p-4 rounded-xl ${colorClass} mr-4`}>
-      <Icon className="w-8 h-8 text-white" />
-    </div>
-    <div>
-      <p className="text-sm font-medium text-gray-500 dark:text-gray-400">{title}</p>
-      <p className="text-2xl font-bold text-gray-900 dark:text-white">{value}</p>
-    </div>
-  </div>
-);
+const PROCEDURE_META: { key: keyof Omit<DailyStatisticsReport, 'id' | 'date'>; label: string }[] = [
+  { key: 'ultrasound', label: 'Siêu âm' },
+  { key: 'holterHA', label: 'Holter HA' },
+  { key: 'holterECG', label: 'Holter ECG' },
+  { key: 'emg', label: 'Điện cơ (EMG)' },
+  { key: 'respiratoryFunction', label: 'Chức năng hô hấp' },
+  { key: 'jointInjection', label: 'Tiêm khớp' },
+];
 
 export default function ProductivityDashboard() {
-  const { 
-    dutyReports, 
-    statsReports, 
-    addStatsReport, 
-    updateStatsReport, 
-    deleteStatsReport, 
-    targets, 
-    setTargets, 
-    avgTreatmentDays, 
-    setAvgTreatmentDays 
-  } = useProductivity();
-  const { haRecords, ecgRecords } = useHolter();
-  const [timeRange, setTimeRange] = useState<'Ngày' | 'Tuần' | 'Tháng'>('Ngày');
-  const [isStatsFormOpen, setIsStatsFormOpen] = useState(false);
-  const [editingStats, setEditingStats] = useState<DailyStatisticsReport | null>(null);
-  const [isTargetsFormOpen, setIsTargetsFormOpen] = useState(false);
-  const [isAvgDaysFormOpen, setIsAvgDaysFormOpen] = useState(false);
-  const [visibleStatsCount, setVisibleStatsCount] = useState(3);
-  const [deleteConfirmId, setDeleteConfirmId] = useState<string | null>(null);
+  const {
+    dailyDutyReports,
+    statsReports,
+    targets,
+    addStatsReport,
+    updateStatsReport,
+    deleteStatsReport,
+    saveTargets,
+  } = useWardData();
+  const { showToast } = useToast();
 
-  const [statsFormData, setStatsFormData] = useState<Partial<DailyStatisticsReport>>({
+  const [selectedMonth, setSelectedMonth] = useState(format(new Date(), 'yyyy-MM'));
+  const [showAddStats, setShowAddStats] = useState(false);
+  const [editingStat, setEditingStat] = useState<DailyStatisticsReport | null>(null);
+  const [showTargets, setShowTargets] = useState(false);
+  const [saving, setSaving] = useState(false);
+  const statSubmitLock = useSubmitLock();
+  const targetsSubmitLock = useSubmitLock();
+  const statDraftIdRef = useRef<string>('');
+
+  const [statForm, setStatForm] = useState<Omit<DailyStatisticsReport, 'id'>>({
     date: format(new Date(), 'yyyy-MM-dd'),
     ultrasound: 0,
     holterHA: 0,
     holterECG: 0,
     emg: 0,
     respiratoryFunction: 0,
-    jointInjection: 0
+    jointInjection: 0,
   });
 
-  const filteredDutyReports = useMemo(() => {
-    const now = new Date();
-    let startDate: Date;
-    if (timeRange === 'Ngày') startDate = subDays(now, 7);
-    else if (timeRange === 'Tuần') startDate = subWeeks(now, 4);
-    else startDate = subMonths(now, 6);
+  const [targetForm, setTargetForm] = useState<ProductivityTargets>(targets);
 
-    return dutyReports.filter(r => parseISO(r.date) >= startDate);
-  }, [dutyReports, timeRange]);
+  const monthDuty = useMemo(
+    () => dailyDutyReports.filter((r) => r.date?.startsWith(selectedMonth)),
+    [dailyDutyReports, selectedMonth]
+  );
 
-  const chartData = useMemo(() => {
-    const now = new Date();
-    const data: any[] = [];
+  const monthStats = useMemo(
+    () => statsReports.filter((r) => r.date?.startsWith(selectedMonth)),
+    [statsReports, selectedMonth]
+  );
 
-    if (timeRange === 'Ngày') {
-      for (let i = 6; i >= 0; i--) {
-        const date = subDays(now, i);
-        const dateStr = format(date, 'yyyy-MM-dd');
-        const report = dutyReports.find(r => r.date === dateStr);
-        data.push({
-          name: format(date, 'dd/MM'),
-          patientRemaining: report?.patientRemaining || 0,
-          patientIn: report?.patientIn || 0,
-          patientOut: report?.patientOut || 0,
-        });
-      }
-    } else if (timeRange === 'Tuần') {
-      for (let i = 3; i >= 0; i--) {
-        const date = subWeeks(now, i);
-        const start = startOfWeek(date);
-        const end = endOfWeek(date);
-        const label = `T${i === 0 ? ' này' : `-${i}`}`;
-        const weekReports = dutyReports.filter(r => {
-          const d = parseISO(r.date);
-          return isWithinInterval(d, { start, end });
-        });
-        
-        data.push({
-          name: label,
-          fullLabel: `Tuần ${format(start, 'dd/MM')} - ${format(end, 'dd/MM')}`,
-          patientRemaining: weekReports.length > 0 ? Math.round(weekReports.reduce((sum, r) => sum + r.patientRemaining, 0) / weekReports.length) : 0,
-          patientIn: weekReports.reduce((sum, r) => sum + r.patientIn, 0),
-          patientOut: weekReports.reduce((sum, r) => sum + r.patientOut, 0),
-        });
-      }
-    } else {
-      for (let i = 5; i >= 0; i--) {
-        const date = subMonths(now, i);
-        const start = startOfMonth(date);
-        const end = endOfMonth(date);
-        const label = format(start, 'MM/yy');
-        const monthReports = dutyReports.filter(r => {
-          const d = parseISO(r.date);
-          return isWithinInterval(d, { start, end });
-        });
+  const bedMetrics = useMemo(() => {
+    if (monthDuty.length === 0) return { avgBed: 0, totalIn: 0, totalOut: 0, occupancy: 0 };
+    const totalRem = monthDuty.reduce((acc, r) => acc + r.patientRemaining, 0);
+    const totalIn = monthDuty.reduce((acc, r) => acc + r.patientIn, 0);
+    const totalOut = monthDuty.reduce((acc, r) => acc + r.patientOut, 0);
+    const avgBed = totalRem / monthDuty.length;
+    const occupancy = targets.bedTarget > 0 ? (avgBed / targets.bedTarget) * 100 : 0;
+    return { avgBed, totalIn, totalOut, occupancy };
+  }, [monthDuty, targets.bedTarget]);
 
-        data.push({
-          name: label,
-          patientRemaining: monthReports.length > 0 ? Math.round(monthReports.reduce((sum, r) => sum + r.patientRemaining, 0) / monthReports.length) : 0,
-          patientIn: monthReports.reduce((sum, r) => sum + r.patientIn, 0),
-          patientOut: monthReports.reduce((sum, r) => sum + r.patientOut, 0),
-        });
-      }
-    }
-    return data;
-  }, [dutyReports, timeRange]);
+  const procedureTotals = useMemo(() => {
+    const totals: Record<string, number> = {};
+    PROCEDURE_META.forEach((m) => {
+      totals[m.key] = monthStats.reduce((sum, r) => sum + (Number(r[m.key]) || 0), 0);
+    });
+    return totals;
+  }, [monthStats]);
 
-  const clsProgressData = useMemo(() => {
-    const now = new Date();
-    const data = [];
-
-    // Calculate for the last 6 months
-    for (let i = 5; i >= 0; i--) {
-      const monthDate = subMonths(now, i);
-      const startOfM = startOfMonth(monthDate);
-      const endOfM = endOfMonth(monthDate);
-      const monthLabel = format(monthDate, 'MM/yy');
-
-      const monthStats = statsReports.filter(r => {
-        const d = parseISO(r.date);
-        return isWithinInterval(d, { start: startOfM, end: endOfM });
-      });
-      
-      const getHolterCountInMonth = (records: HolterRecord[]) => {
-        return records.filter(r => {
-          const d = parseISO(r.scheduledDate);
-          return isWithinInterval(d, { start: startOfM, end: endOfM }) && 
-                 (r.status === 'Đang lắp' || r.status === 'Đã tháo');
-        }).length;
+  const bedChartData = useMemo(() => {
+    return monthDuty.map((r) => {
+      const parsed = parseISO(r.date);
+      return {
+        label: !isNaN(parsed.getTime()) ? format(parsed, 'dd/MM') : r.date,
+        remaining: r.patientRemaining,
+        in: r.patientIn,
+        out: r.patientOut,
       };
+    });
+  }, [monthDuty]);
 
-      const totals = {
-        ultrasound: monthStats.reduce((sum, r) => sum + (r.ultrasound || 0), 0),
-        holterHA: getHolterCountInMonth(haRecords),
-        holterECG: getHolterCountInMonth(ecgRecords),
-        emg: monthStats.reduce((sum, r) => sum + (r.emg || 0), 0),
-        respiratoryFunction: monthStats.reduce((sum, r) => sum + (r.respiratoryFunction || 0), 0),
-        jointInjection: monthStats.reduce((sum, r) => sum + (r.jointInjection || 0), 0),
-      };
-
-      data.push({
-        name: monthLabel,
-        'Siêu âm': Math.min(100, Math.round((totals.ultrasound / (targets.ultrasound || 1)) * 100)),
-        'Holter HA': Math.min(100, Math.round((totals.holterHA / (targets.holterHA || 1)) * 100)),
-        'Holter ECG': Math.min(100, Math.round((totals.holterECG / (targets.holterECG || 1)) * 100)),
-        'Điện cơ': Math.min(100, Math.round((totals.emg / (targets.emg || 1)) * 100)),
-        'Đo CNHH': Math.min(100, Math.round((totals.respiratoryFunction / (targets.respiratoryFunction || 1)) * 100)),
-        'Tiêm khớp': Math.min(100, Math.round((totals.jointInjection / (targets.jointInjection || 1)) * 100)),
-      });
-    }
-
-    return data;
-  }, [statsReports, targets, haRecords, ecgRecords]);
-
-  const currentStats = useMemo(() => {
-    const latest = dutyReports[dutyReports.length - 1];
-    return {
-      remaining: latest?.patientRemaining || 0,
-      in: filteredDutyReports.reduce((sum, r) => sum + r.patientIn, 0),
-      out: filteredDutyReports.reduce((sum, r) => sum + r.patientOut, 0),
-    };
-  }, [dutyReports, filteredDutyReports]);
-
-  const handleStatsSubmit = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (editingStats) {
-      await updateStatsReport(editingStats.id, statsFormData);
-    } else {
-      await addStatsReport(statsFormData as Omit<DailyStatisticsReport, 'id'>);
-    }
-    setIsStatsFormOpen(false);
-    setEditingStats(null);
-    setStatsFormData({
+  const openAddStat = () => {
+    setEditingStat(null);
+    statDraftIdRef.current = createDraftDocId('daily_statistics_reports');
+    setStatForm({
       date: format(new Date(), 'yyyy-MM-dd'),
       ultrasound: 0,
       holterHA: 0,
       holterECG: 0,
       emg: 0,
       respiratoryFunction: 0,
-      jointInjection: 0
+      jointInjection: 0,
+    });
+    setShowAddStats(true);
+  };
+
+  const openEditStat = (r: DailyStatisticsReport) => {
+    setEditingStat(r);
+    statDraftIdRef.current = r.id;
+    setStatForm({
+      date: r.date,
+      ultrasound: r.ultrasound || 0,
+      holterHA: r.holterHA || 0,
+      holterECG: r.holterECG || 0,
+      emg: r.emg || 0,
+      respiratoryFunction: r.respiratoryFunction || 0,
+      jointInjection: r.jointInjection || 0,
+    });
+    setShowAddStats(true);
+  };
+
+  const handleSaveStat = async (e: React.FormEvent) => {
+    e.preventDefault();
+    await statSubmitLock.runWithLock(async () => {
+      setSaving(true);
+      try {
+        if (editingStat) {
+          await updateStatsReport(editingStat.id, statForm);
+          showToast('Đã cập nhật số liệu thủ thuật.');
+        } else {
+          const targetId =
+            statDraftIdRef.current || createDraftDocId('daily_statistics_reports');
+          statDraftIdRef.current = targetId;
+          await addStatsReport(statForm, targetId);
+          showToast('Đã lưu thống kê thủ thuật trong ngày.');
+        }
+        setShowAddStats(false);
+      } catch (err) {
+        console.error(err);
+        showToast('Không thể lưu thống kê.', 'error');
+      } finally {
+        setSaving(false);
+      }
     });
   };
 
-  const handleEditStats = (report: DailyStatisticsReport) => {
-    setEditingStats(report);
-    setStatsFormData(report);
-    setIsStatsFormOpen(true);
+  const handleSaveTargets = async (e: React.FormEvent) => {
+    e.preventDefault();
+    await targetsSubmitLock.runWithLock(async () => {
+      setSaving(true);
+      try {
+        await saveTargets(targetForm);
+        showToast('Đã cập nhật chỉ tiêu tháng.');
+        setShowTargets(false);
+      } catch (err) {
+        console.error(err);
+        showToast('Không thể lưu chỉ tiêu.', 'error');
+      } finally {
+        setSaving(false);
+      }
+    });
   };
-
-  const getHolterCountForDate = (records: HolterRecord[], dateStr: string) => {
-    return records.filter(r => {
-      const recordDate = format(parseISO(r.scheduledDate), 'yyyy-MM-dd');
-      return recordDate === dateStr && (r.status === 'Đang lắp' || r.status === 'Đã tháo');
-    }).length;
-  };
-
-  // Auto-calculate Holter counts when date changes
-  React.useEffect(() => {
-    if (statsFormData.date) {
-      const haCount = getHolterCountForDate(haRecords, statsFormData.date);
-      const ecgCount = getHolterCountForDate(ecgRecords, statsFormData.date);
-      setStatsFormData(prev => ({
-        ...prev,
-        holterHA: haCount,
-        holterECG: ecgCount
-      }));
-    }
-  }, [statsFormData.date, haRecords, ecgRecords]);
 
   return (
-    <div className="space-y-6 animate-in fade-in duration-500 pb-20">
-      <div className="flex justify-between items-center">
-        <h2 className="text-2xl font-bold text-gray-900 dark:text-white">Dashboard Năng Suất</h2>
-        <div className="flex gap-2">
-          {['Ngày', 'Tuần', 'Tháng'].map(range => (
-            <button key={range} onClick={() => setTimeRange(range as any)} className={`px-4 py-2 rounded-lg font-medium ${timeRange === range ? 'bg-primary-600 text-white' : 'bg-white dark:bg-gray-800 text-gray-700 dark:text-gray-300'}`}>
-              {range}
-            </button>
-          ))}
+    <div className="space-y-6">
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+        <h2 className="text-xl font-bold text-slate-900 dark:text-slate-100">
+          Năng suất khoa
+        </h2>
+
+        <div className="flex flex-wrap items-center gap-2">
+          <input
+            type="month"
+            value={selectedMonth}
+            onChange={(e) => setSelectedMonth(e.target.value)}
+            className="h-10 px-3 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-sm font-mono text-slate-900 dark:text-slate-100"
+          />
+          <button
+            type="button"
+            onClick={() => {
+              setTargetForm(targets);
+              setShowTargets(true);
+            }}
+            className="h-10 px-3 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-xs font-semibold text-slate-700 dark:text-slate-200 inline-flex items-center gap-1.5"
+          >
+            <SlidersHorizontal className="w-3.5 h-3.5" />
+            <span>Chỉ tiêu</span>
+          </button>
+          <button
+            type="button"
+            onClick={openAddStat}
+            className="h-10 px-4 rounded-xl bg-violet-600 hover:bg-violet-700 dark:bg-violet-500 dark:hover:bg-violet-400 text-white text-xs font-semibold inline-flex items-center gap-1.5"
+          >
+            <Plus className="w-4 h-4" />
+            <span>Nhập thủ thuật</span>
+          </button>
         </div>
       </div>
 
-      <div className="flex flex-wrap gap-4">
-        <button onClick={() => setIsStatsFormOpen(true)} className="px-6 py-3 bg-primary-600 text-white rounded-xl font-bold">Báo cáo số liệu hàng ngày</button>
-        <button onClick={() => setIsTargetsFormOpen(true)} className="px-6 py-3 bg-gray-200 dark:bg-gray-700 text-gray-800 dark:text-gray-200 rounded-xl font-bold">Mục tiêu</button>
-      </div>
-
-      <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-        <StatCard title="Bệnh nhân còn" value={currentStats.remaining} icon={Users} colorClass="bg-primary-500" />
-        <StatCard title="Ngày ĐT TB" value={avgTreatmentDays} icon={Activity} colorClass="bg-primary-500" onClick={() => setIsAvgDaysFormOpen(true)} />
-      </div>
-
-      <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
-        <div className="bg-white dark:bg-gray-800 p-6 rounded-2xl shadow-sm border border-gray-100 dark:border-gray-700">
-          <h3 className="text-lg font-semibold text-gray-800 dark:text-gray-200 mb-4">Hoạt động bệnh nhân</h3>
-          <ResponsiveContainer width="100%" height={300}>
-            <ComposedChart data={chartData}>
-              <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="#f0f0f0" />
-              <XAxis dataKey="name" axisLine={false} tickLine={false} />
-              <YAxis axisLine={false} tickLine={false} />
-              <Tooltip 
-                contentStyle={{ borderRadius: '12px', border: 'none', boxShadow: '0 4px 12px rgba(0,0,0,0.1)' }}
-                labelFormatter={(label, payload) => payload[0]?.payload?.fullLabel || label}
-              />
-              <Legend verticalAlign="top" align="right" iconType="circle" />
-              <Bar dataKey="patientRemaining" name="Bệnh còn" fill="var(--primary-500)" radius={[4, 4, 0, 0]} />
-              <Line type="monotone" dataKey="patientIn" name="Bệnh vào" stroke="#10b981" strokeWidth={2} dot={{ r: 4 }} activeDot={{ r: 6 }} />
-              <Line type="monotone" dataKey="patientOut" name="Bệnh ra" stroke="#f59e0b" strokeWidth={2} dot={{ r: 4 }} activeDot={{ r: 6 }} />
-            </ComposedChart>
-          </ResponsiveContainer>
+      {/* KPI Summary */}
+      <div className="grid grid-cols-2 lg:grid-cols-4 bg-white dark:bg-[#111325] border border-[#EAE6F6] dark:border-[#242640] rounded-2xl divide-y lg:divide-y-0 lg:divide-x divide-[#EAE6F6] dark:divide-[#242640] overflow-hidden">
+        <div className="p-4 sm:p-5">
+          <div className="text-xs text-slate-500 dark:text-slate-400">Bệnh nhân TB/ngày</div>
+          <div className="mt-1 font-mono text-2xl font-bold tabular-nums text-slate-900 dark:text-slate-100">
+            {bedMetrics.avgBed.toFixed(1)}
+            <span className="text-sm font-normal text-slate-400">/{targets.bedTarget}</span>
+          </div>
+          <div className="text-xs text-slate-500 mt-1 tabular-nums">
+            Công suất {bedMetrics.occupancy.toFixed(0)}%
+          </div>
         </div>
-        <div className="bg-white dark:bg-gray-800 p-6 rounded-2xl shadow-sm border border-gray-100 dark:border-gray-700 flex flex-col items-center">
-          <h3 className="text-lg font-semibold text-gray-800 dark:text-gray-200 mb-4">Công suất giường</h3>
-          <ResponsiveContainer width="100%" height={200}>
-            <PieChart>
-              <Pie 
-                data={[
-                  { name: 'Còn', value: currentStats.remaining }, 
-                  { name: 'Trống', value: Math.max(0, targets.bedTarget - currentStats.remaining) }
-                ]} 
-                dataKey="value" 
-                nameKey="name" 
-                cx="50%" 
-                cy="50%" 
-                innerRadius={60} 
-                outerRadius={80} 
-                fill="#8884d8"
-              >
-                <Cell fill="var(--primary-500)" />
-                <Cell fill="#e5e7eb" />
-              </Pie>
-              <Tooltip />
-            </PieChart>
-          </ResponsiveContainer>
-          <p className="text-2xl font-bold text-gray-900 dark:text-white">
-            {Math.round((currentStats.remaining / targets.bedTarget) * 100)}%
-          </p>
-          <p className="text-sm text-gray-500 mt-2">Dựa trên {currentStats.remaining}/{targets.bedTarget} giường</p>
+        <div className="p-4 sm:p-5 border-l border-[#EAE6F6] dark:border-[#242640] lg:border-l-0">
+          <div className="text-xs text-slate-500 dark:text-slate-400">Tổng vào viện tháng</div>
+          <div className="mt-1 font-mono text-2xl font-bold tabular-nums text-violet-600 dark:text-violet-400">
+            {bedMetrics.totalIn}
+          </div>
+          <div className="text-xs text-slate-500 mt-1 tabular-nums">{monthDuty.length} ngày có báo cáo</div>
+        </div>
+        <div className="p-4 sm:p-5">
+          <div className="text-xs text-slate-500 dark:text-slate-400">Tổng ra viện tháng</div>
+          <div className="mt-1 font-mono text-2xl font-bold tabular-nums text-slate-900 dark:text-slate-100">
+            {bedMetrics.totalOut}
+          </div>
+          <div className="text-xs text-slate-500 mt-1 tabular-nums">
+            Ngày ĐT TB mục tiêu: {targets.avgTreatmentDays || 7} ngày
+          </div>
+        </div>
+        <div className="p-4 sm:p-5 border-l border-[#EAE6F6] dark:border-[#242640] lg:border-l-0">
+          <div className="text-xs text-slate-500 dark:text-slate-400">Tổng lượt thủ thuật</div>
+          <div className="mt-1 font-mono text-2xl font-bold tabular-nums text-slate-900 dark:text-slate-100">
+            {Object.values(procedureTotals).reduce((a, b) => a + b, 0)}
+          </div>
+          <div className="text-xs text-slate-500 mt-1 tabular-nums">{monthStats.length} ngày ghi nhận</div>
         </div>
       </div>
 
-      <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
-        <div className="bg-white dark:bg-gray-800 p-6 rounded-2xl shadow-sm border border-gray-100 dark:border-gray-700">
-          <h3 className="text-lg font-semibold text-gray-800 dark:text-gray-200 mb-4">Số lượt điều trị</h3>
-          <ResponsiveContainer width="100%" height={300}>
-            <BarChart data={chartData}>
-              <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="#f0f0f0" />
-              <XAxis dataKey="name" axisLine={false} tickLine={false} />
-              <YAxis axisLine={false} tickLine={false} />
-              <Tooltip 
-                contentStyle={{ borderRadius: '12px', border: 'none', boxShadow: '0 4px 12px rgba(0,0,0,0.1)' }}
-                labelFormatter={(label, payload) => payload[0]?.payload?.fullLabel || label}
-              />
-              <Bar dataKey="patientIn" name="Tổng bệnh vào" fill="var(--primary-500)" radius={[4, 4, 0, 0]} />
-            </BarChart>
-          </ResponsiveContainer>
+      {/* Bed Occupancy Chart */}
+      <section className="bg-white dark:bg-[#111325] border border-[#EAE6F6] dark:border-[#242640] rounded-2xl p-5">
+        <div className="flex items-baseline justify-between mb-4">
+          <h3 className="text-sm font-bold text-slate-900 dark:text-slate-100">
+            Biến động số bệnh nhân hiện diện trong tháng {selectedMonth}
+          </h3>
+          <span className="text-xs font-mono text-slate-500 tabular-nums">
+            Chỉ tiêu giường: {targets.bedTarget}
+          </span>
         </div>
-        <div className="bg-white dark:bg-gray-800 p-6 rounded-2xl shadow-sm border border-gray-100 dark:border-gray-700">
-          <h3 className="text-lg font-semibold text-gray-800 dark:text-gray-200 mb-4">Tiến độ chỉ tiêu CLS (%)</h3>
-          <ResponsiveContainer width="100%" height={300}>
-            <BarChart data={clsProgressData}>
-              <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="#f0f0f0" />
-              <XAxis dataKey="name" axisLine={false} tickLine={false} />
-              <YAxis axisLine={false} tickLine={false} domain={[0, 100]} />
-              <Tooltip 
-                contentStyle={{ borderRadius: '12px', border: 'none', boxShadow: '0 4px 12px rgba(0,0,0,0.1)' }}
-                formatter={(value: number) => [`${value}%`, '']}
-              />
-              <Legend verticalAlign="top" align="right" iconType="circle" />
-              <Bar dataKey="Siêu âm" fill="var(--primary-600)" radius={[4, 4, 0, 0]} />
-              <Bar dataKey="Holter HA" fill="#10b981" radius={[4, 4, 0, 0]} />
-              <Bar dataKey="Holter ECG" fill="#f59e0b" radius={[4, 4, 0, 0]} />
-              <Bar dataKey="Điện cơ" fill="#8b5cf6" radius={[4, 4, 0, 0]} />
-              <Bar dataKey="Đo CNHH" fill="#ef4444" radius={[4, 4, 0, 0]} />
-              <Bar dataKey="Tiêm khớp" fill="#06b6d4" radius={[4, 4, 0, 0]} />
-            </BarChart>
-          </ResponsiveContainer>
-        </div>
-      </div>
 
-      <div className="bg-white dark:bg-gray-800 p-6 rounded-2xl shadow-sm border border-gray-100 dark:border-gray-700">
-        <h3 className="text-lg font-semibold text-gray-800 dark:text-gray-200 mb-4">Bảng cận lâm sàng hàng ngày</h3>
-        <div className="overflow-x-auto">
-          <table className="w-full text-sm text-left text-gray-500 dark:text-gray-400">
-          <thead className="text-xs text-gray-700 uppercase bg-gray-50 dark:bg-gray-700 dark:text-gray-400">
-            <tr>
-              <th className="px-6 py-3">Ngày</th>
-              <th className="px-6 py-3">Holter HA</th>
-              <th className="px-6 py-3">Holter ECG</th>
-              <th className="px-6 py-3">Siêu âm</th>
-              <th className="px-6 py-3">Điện cơ</th>
-              <th className="px-6 py-3">Đo CNHH</th>
-              <th className="px-6 py-3">Tiêm khớp</th>
-              <th className="px-6 py-3 text-right">Thao tác</th>
-            </tr>
-          </thead>
-          <tbody>
-            {statsReports.slice().reverse().slice(0, visibleStatsCount).map((r) => (
-              <tr key={r.id} className="bg-white border-b dark:bg-gray-800 dark:border-gray-700 hover:bg-gray-50 dark:hover:bg-gray-700/50 transition-colors">
-                <td className="px-6 py-4 font-medium text-gray-900 dark:text-white">{format(parseISO(r.date), 'dd/MM/yyyy')}</td>
-                <td className="px-6 py-4">{getHolterCountForDate(haRecords, r.date)}</td>
-                <td className="px-6 py-4">{getHolterCountForDate(ecgRecords, r.date)}</td>
-                <td className="px-6 py-4">{r.ultrasound}</td>
-                <td className="px-6 py-4">{r.emg}</td>
-                <td className="px-6 py-4">{r.respiratoryFunction}</td>
-                <td className="px-6 py-4">{r.jointInjection}</td>
-                <td className="px-6 py-4 text-right space-x-2">
-                  <button onClick={() => handleEditStats(r)} className="p-2 text-primary-600 hover:bg-primary-50 dark:hover:bg-primary-900/30 rounded-lg transition-colors">
-                    <Edit2 className="w-4 h-4" />
-                  </button>
-                  <button onClick={() => setDeleteConfirmId(r.id)} className="p-2 text-red-600 hover:bg-red-50 dark:hover:bg-red-900/30 rounded-lg transition-colors">
-                    <Trash2 className="w-4 h-4" />
-                  </button>
-                </td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
-        </div>
-        
-        {statsReports.length > visibleStatsCount && (
-          <div className="mt-4 flex justify-center">
-            <button 
-              onClick={() => setVisibleStatsCount(prev => prev + 5)}
-              className="px-6 py-2 text-sm font-bold text-primary-600 hover:bg-primary-50 dark:hover:bg-primary-900/20 rounded-xl border border-primary-200 dark:border-primary-800 transition-colors"
-            >
-              Xem thêm
-            </button>
+        {bedChartData.length === 0 ? (
+          <div className="py-12 text-center text-sm text-slate-500 dark:text-slate-400">
+            Chưa có dữ liệu
+          </div>
+        ) : (
+          <div className="h-64 w-full">
+            <ResponsiveContainer width="100%" height="100%">
+              <AreaChart data={bedChartData} margin={{ top: 8, right: 12, left: -18, bottom: 0 }}>
+                <CartesianGrid strokeDasharray="3 3" stroke="rgba(148,163,184,0.2)" />
+                <XAxis dataKey="label" tick={{ fontSize: 11, fill: '#64748b' }} />
+                <YAxis tick={{ fontSize: 11, fill: '#64748b' }} />
+                <Tooltip contentStyle={{ borderRadius: 12, border: '1px solid #e5e0f5', fontSize: 12 }} />
+                <ReferenceLine y={targets.bedTarget} stroke="#d97706" strokeDasharray="4 4" />
+                <Area
+                  type="monotone"
+                  dataKey="remaining"
+                  name="Hiện diện"
+                  stroke="#7c3aed"
+                  fill="#7c3aed"
+                  fillOpacity={0.14}
+                  strokeWidth={2}
+                />
+              </AreaChart>
+            </ResponsiveContainer>
           </div>
         )}
-      </div>
+      </section>
 
-      {isStatsFormOpen && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-gray-900/50 backdrop-blur-sm">
-          <div className="bg-white dark:bg-gray-800 rounded-2xl shadow-xl w-full max-w-lg p-6">
-            <h2 className="text-xl font-bold mb-6 text-gray-900 dark:text-white">
-              {editingStats ? 'Sửa báo cáo số liệu' : 'Báo cáo số liệu hàng ngày'}
-            </h2>
-            <form onSubmit={handleStatsSubmit} className="space-y-4">
+      {/* Procedure Targets Progress */}
+      <section className="bg-white dark:bg-[#111325] border border-[#EAE6F6] dark:border-[#242640] rounded-2xl p-5 space-y-4">
+        <h3 className="text-sm font-bold text-slate-900 dark:text-slate-100">
+          Tiến độ chỉ tiêu thủ thuật tháng {selectedMonth}
+        </h3>
+        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
+          {PROCEDURE_META.map((m) => {
+            const actual = procedureTotals[m.key] || 0;
+            const target = Number(targets[m.key]) || 0;
+            const pct = target > 0 ? Math.min(100, Math.round((actual / target) * 100)) : 0;
+            return (
+              <div
+                key={m.key}
+                className="p-4 rounded-xl border border-[#EAE6F6] dark:border-slate-800 bg-[#FAF8FF] dark:bg-slate-950/40"
+              >
+                <div className="flex items-baseline justify-between">
+                  <span className="text-sm font-semibold text-slate-900 dark:text-slate-100">
+                    {m.label}
+                  </span>
+                  <span className="font-mono text-xs font-bold tabular-nums text-violet-600 dark:text-violet-400">
+                    {actual}/{target} ({pct}%)
+                  </span>
+                </div>
+                <div className="mt-2.5 h-2 rounded-full bg-[#EFEAFA] dark:bg-slate-800 overflow-hidden">
+                  <div
+                    className={`h-full rounded-full transition-all ${
+                      pct >= 100
+                        ? 'bg-emerald-600'
+                        : pct >= 70
+                          ? 'bg-violet-500'
+                          : 'bg-amber-500'
+                    }`}
+                    style={{ width: `${pct}%` }}
+                  />
+                </div>
+              </div>
+            );
+          })}
+        </div>
+      </section>
+
+      {/* Daily Procedure Log Table */}
+      <section className="bg-white dark:bg-[#111325] border border-[#EAE6F6] dark:border-[#242640] rounded-2xl overflow-hidden">
+        <div className="px-5 py-3.5 border-b border-slate-200 dark:border-slate-800 flex items-center justify-between">
+          <h3 className="text-sm font-bold text-slate-900 dark:text-slate-100">
+            Nhật ký thủ thuật theo ngày ({monthStats.length})
+          </h3>
+        </div>
+        {monthStats.length === 0 ? (
+          <div className="p-8 text-center text-sm text-slate-500">Chưa có dữ liệu</div>
+        ) : (
+          <div className="overflow-x-auto">
+            <table className="w-full text-left border-collapse text-sm">
+              <thead>
+                <tr className="border-b border-slate-100 dark:border-slate-800 text-[11px] font-semibold text-slate-400">
+                  <th className="py-2.5 px-5">Ngày</th>
+                  {PROCEDURE_META.map((m) => (
+                    <th key={m.key} className="py-2.5 px-3 text-right">
+                      {m.label}
+                    </th>
+                  ))}
+                  <th className="py-2.5 px-4 text-right">Thao tác</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
+                {[...monthStats].reverse().map((r) => (
+                  <tr key={r.id} className="hover:bg-slate-50/70 dark:hover:bg-slate-800/30">
+                    <td className="py-3 px-5 font-mono text-xs font-semibold tabular-nums">
+                      {r.date}
+                    </td>
+                    {PROCEDURE_META.map((m) => (
+                      <td key={m.key} className="py-3 px-3 text-right font-mono text-xs tabular-nums">
+                        {r[m.key] || 0}
+                      </td>
+                    ))}
+                    <td className="py-3 px-4 text-right whitespace-nowrap">
+                      <button
+                        type="button"
+                        onClick={() => openEditStat(r)}
+                        className="p-1.5 text-slate-400 hover:text-slate-800 dark:hover:text-white"
+                      >
+                        <Edit2 className="w-3.5 h-3.5" />
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => deleteStatsReport(r.id)}
+                        className="p-1.5 text-slate-400 hover:text-red-600"
+                      >
+                        <Trash2 className="w-3.5 h-3.5" />
+                      </button>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
+      </section>
+
+      {/* Add/Edit Daily Stats Modal */}
+      {showAddStats && (
+        <div className="fixed inset-0 z-50 flex items-end sm:items-center justify-center sm:p-4">
+          <div
+            className="fixed inset-0 bg-slate-950/50 backdrop-blur-[2px]"
+            onClick={() => setShowAddStats(false)}
+          />
+          <div className="relative z-10 w-full sm:max-w-md bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-t-3xl sm:rounded-2xl overflow-hidden">
+            <div className="px-5 py-4 border-b border-slate-200 dark:border-slate-800 flex items-center justify-between">
+              <h3 className="text-base font-bold text-slate-900 dark:text-slate-100">
+                {editingStat ? 'Sửa thống kê thủ thuật' : 'Nhập thống kê thủ thuật ngày'}
+              </h3>
+              <button
+                type="button"
+                onClick={() => setShowAddStats(false)}
+                className="p-1.5 text-slate-400"
+              >
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+            <form onSubmit={handleSaveStat} className="p-5 space-y-4 pb-safe">
               <div>
-                <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">Thời gian</label>
-                <div className="relative">
-                  <Calendar className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-gray-400" />
-                  <input 
-                    type="date" 
-                    value={statsFormData.date} 
-                    onChange={e => setStatsFormData({...statsFormData, date: e.target.value})}
-                    className="w-full pl-10 pr-4 py-2 rounded-xl border border-gray-200 dark:border-gray-700 bg-gray-50 dark:bg-gray-900 focus:ring-2 focus:ring-primary-500 outline-none"
-                    required
-                  />
-                </div>
+                <label className="block text-xs font-medium text-slate-600 dark:text-slate-400 mb-1">
+                  Ngày
+                </label>
+                <input
+                  type="date"
+                  required
+                  value={statForm.date}
+                  onChange={(e) => setStatForm({ ...statForm, date: e.target.value })}
+                  className="w-full h-10 px-3 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 text-sm font-mono"
+                />
               </div>
-              <div className="grid grid-cols-2 gap-4">
-                <div>
-                  <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">Siêu âm</label>
-                  <input 
-                    type="number" 
-                    value={statsFormData.ultrasound} 
-                    onChange={e => setStatsFormData({...statsFormData, ultrasound: parseInt(e.target.value) || 0})}
-                    className="w-full p-2 rounded-xl border border-gray-200 dark:border-gray-700 bg-gray-50 dark:bg-gray-900 focus:ring-2 focus:ring-primary-500 outline-none" 
-                  />
-                </div>
-                <div>
-                  <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">Điện cơ</label>
-                  <input 
-                    type="number" 
-                    value={statsFormData.emg} 
-                    onChange={e => setStatsFormData({...statsFormData, emg: parseInt(e.target.value) || 0})}
-                    className="w-full p-2 rounded-xl border border-gray-200 dark:border-gray-700 bg-gray-50 dark:bg-gray-900 focus:ring-2 focus:ring-primary-500 outline-none" 
-                  />
-                </div>
-                <div>
-                  <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">Holter HA (Tự động)</label>
-                  <input 
-                    type="number" 
-                    value={statsFormData.holterHA} 
-                    readOnly
-                    className="w-full p-2 rounded-xl border border-gray-200 dark:border-gray-700 bg-gray-100 dark:bg-gray-800 text-gray-500 cursor-not-allowed outline-none" 
-                  />
-                </div>
-                <div>
-                  <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">Holter ECG (Tự động)</label>
-                  <input 
-                    type="number" 
-                    value={statsFormData.holterECG} 
-                    readOnly
-                    className="w-full p-2 rounded-xl border border-gray-200 dark:border-gray-700 bg-gray-100 dark:bg-gray-800 text-gray-500 cursor-not-allowed outline-none" 
-                  />
-                </div>
-                <div>
-                  <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">Đo CNHH</label>
-                  <input 
-                    type="number" 
-                    value={statsFormData.respiratoryFunction} 
-                    onChange={e => setStatsFormData({...statsFormData, respiratoryFunction: parseInt(e.target.value) || 0})}
-                    className="w-full p-2 rounded-xl border border-gray-200 dark:border-gray-700 bg-gray-50 dark:bg-gray-900 focus:ring-2 focus:ring-primary-500 outline-none" 
-                  />
-                </div>
-                <div>
-                  <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">Tiêm khớp</label>
-                  <input 
-                    type="number" 
-                    value={statsFormData.jointInjection} 
-                    onChange={e => setStatsFormData({...statsFormData, jointInjection: parseInt(e.target.value) || 0})}
-                    className="w-full p-2 rounded-xl border border-gray-200 dark:border-gray-700 bg-gray-50 dark:bg-gray-900 focus:ring-2 focus:ring-primary-500 outline-none" 
-                  />
-                </div>
+              <div className="grid grid-cols-2 gap-3">
+                {PROCEDURE_META.map((m) => (
+                  <div key={m.key}>
+                    <label className="block text-xs font-medium text-slate-600 dark:text-slate-400 mb-1">
+                      {m.label}
+                    </label>
+                    <input
+                      type="number"
+                      min={0}
+                      value={statForm[m.key]}
+                      onChange={(e) =>
+                        setStatForm({ ...statForm, [m.key]: Number(e.target.value) || 0 })
+                      }
+                      className="w-full h-10 px-3 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 text-sm font-mono"
+                    />
+                  </div>
+                ))}
               </div>
-              <div className="flex justify-end gap-3 pt-4 border-t border-gray-100 dark:border-gray-700">
-                <button 
-                  type="button" 
-                  onClick={() => { setIsStatsFormOpen(false); setEditingStats(null); }} 
-                  className="px-4 py-2 text-gray-600 dark:text-gray-400 font-medium hover:bg-gray-100 dark:hover:bg-gray-700 rounded-xl transition-colors"
+              <div className="pt-2 flex justify-end gap-2">
+                <button
+                  type="button"
+                  onClick={() => setShowAddStats(false)}
+                  className="h-10 px-4 rounded-xl text-sm font-medium text-slate-600"
                 >
                   Hủy
                 </button>
-                <button 
-                  type="submit" 
-                  className="px-6 py-2 bg-primary-600 text-white rounded-xl font-bold hover:bg-primary-700 transition-colors flex items-center gap-2"
+                <button
+                  type="submit"
+                  disabled={saving}
+                  className="h-10 px-5 rounded-xl bg-violet-600 hover:bg-violet-700 dark:bg-violet-500 dark:hover:bg-violet-400 text-white text-sm font-semibold disabled:opacity-50"
                 >
-                  <Save className="w-4 h-4" /> {editingStats ? 'Cập nhật' : 'Lưu báo cáo'}
+                  {saving ? 'Đang lưu...' : 'Lưu số liệu'}
                 </button>
               </div>
             </form>
           </div>
         </div>
       )}
-      {isTargetsFormOpen && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-gray-900/50 backdrop-blur-sm">
-          <div className="bg-white dark:bg-gray-800 rounded-2xl shadow-xl w-full max-w-lg p-6">
-            <h2 className="text-xl font-bold mb-4">Chỉnh sửa mục tiêu</h2>
-            <form onSubmit={(e) => { 
-              e.preventDefault(); 
-              const formData = new FormData(e.currentTarget);
-              const newTargets = {
-                ultrasound: parseInt(formData.get('ultrasound') as string) || 0,
-                holterHA: parseInt(formData.get('holterHA') as string) || 0,
-                holterECG: parseInt(formData.get('holterECG') as string) || 0,
-                emg: parseInt(formData.get('emg') as string) || 0,
-                respiratoryFunction: parseInt(formData.get('respiratoryFunction') as string) || 0,
-                jointInjection: parseInt(formData.get('jointInjection') as string) || 0,
-                bedTarget: parseInt(formData.get('bedTarget') as string) || 0,
-              };
-              setTargets(newTargets);
-              setIsTargetsFormOpen(false); 
-            }}>
-              <div className="grid grid-cols-2 gap-4">
-                <div>
-                  <label className="block text-sm font-medium mb-1">Siêu âm (tháng)</label>
-                  <input name="ultrasound" type="number" defaultValue={targets.ultrasound} className="w-full p-2 border rounded-xl dark:bg-gray-700 dark:border-gray-600" />
-                </div>
-                <div>
-                  <label className="block text-sm font-medium mb-1">Holter HA (tháng)</label>
-                  <input name="holterHA" type="number" defaultValue={targets.holterHA} className="w-full p-2 border rounded-xl dark:bg-gray-700 dark:border-gray-600" />
-                </div>
-                <div>
-                  <label className="block text-sm font-medium mb-1">Holter ECG (tháng)</label>
-                  <input name="holterECG" type="number" defaultValue={targets.holterECG} className="w-full p-2 border rounded-xl dark:bg-gray-700 dark:border-gray-600" />
-                </div>
-                <div>
-                  <label className="block text-sm font-medium mb-1">Điện cơ (tháng)</label>
-                  <input name="emg" type="number" defaultValue={targets.emg} className="w-full p-2 border rounded-xl dark:bg-gray-700 dark:border-gray-600" />
-                </div>
-                <div>
-                  <label className="block text-sm font-medium mb-1">Đo CNHH (tháng)</label>
-                  <input name="respiratoryFunction" type="number" defaultValue={targets.respiratoryFunction} className="w-full p-2 border rounded-xl dark:bg-gray-700 dark:border-gray-600" />
-                </div>
-                <div>
-                  <label className="block text-sm font-medium mb-1">Tiêm khớp (tháng)</label>
-                  <input name="jointInjection" type="number" defaultValue={targets.jointInjection} className="w-full p-2 border rounded-xl dark:bg-gray-700 dark:border-gray-600" />
-                </div>
-                <div className="col-span-2">
-                  <label className="block text-sm font-medium mb-1">Số giường (ngày)</label>
-                  <input name="bedTarget" type="number" defaultValue={targets.bedTarget} className="w-full p-2 border rounded-xl dark:bg-gray-700 dark:border-gray-600" />
-                </div>
-              </div>
-              <div className="flex justify-end gap-2 mt-6">
-                <button type="button" onClick={() => setIsTargetsFormOpen(false)} className="px-4 py-2 text-gray-600 hover:bg-gray-100 rounded-xl">Hủy</button>
-                <button type="submit" className="px-6 py-2 bg-primary-600 text-white rounded-xl font-bold">Lưu mục tiêu</button>
-              </div>
-            </form>
-          </div>
-        </div>
-      )}
-      {isAvgDaysFormOpen && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-gray-900/50 backdrop-blur-sm">
-          <div className="bg-white dark:bg-gray-800 rounded-2xl shadow-xl w-full max-w-sm p-6">
-            <h2 className="text-xl font-bold mb-4">Số ngày điều trị TB</h2>
-            <form onSubmit={(e) => { 
-              e.preventDefault(); 
-              const formData = new FormData(e.currentTarget);
-              const val = parseFloat(formData.get('avgDays') as string) || 0;
-              setAvgTreatmentDays(val);
-              setIsAvgDaysFormOpen(false); 
-            }}>
-              <input 
-                name="avgDays"
-                type="number" 
-                step="0.1"
-                defaultValue={avgTreatmentDays} 
-                className="w-full p-2 mb-4 border rounded dark:bg-gray-700 dark:border-gray-600 dark:text-white" 
-              />
-              <div className="flex justify-end gap-2">
-                <button type="button" onClick={() => setIsAvgDaysFormOpen(false)} className="px-4 py-2 bg-gray-200 dark:bg-gray-700 dark:text-gray-200 rounded-xl">Hủy</button>
-                <button type="submit" className="px-4 py-2 bg-primary-600 text-white rounded-xl font-bold">Lưu</button>
-              </div>
-            </form>
-          </div>
-        </div>
-      )}
 
-      {/* Delete Confirmation Modal */}
-      {deleteConfirmId && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-gray-900/50 backdrop-blur-sm">
-          <div className="bg-white dark:bg-gray-800 rounded-2xl shadow-xl w-full max-w-sm overflow-hidden transform transition-all duration-200 scale-100 animate-in zoom-in-95">
-            <div className="p-6 text-center">
-              <div className="w-16 h-16 bg-red-100 dark:bg-red-900/30 text-red-600 dark:text-red-400 rounded-full flex items-center justify-center mx-auto mb-4">
-                <AlertTriangle className="w-8 h-8" />
+      {/* Targets Modal */}
+      {showTargets && (
+        <div className="fixed inset-0 z-50 flex items-end sm:items-center justify-center sm:p-4">
+          <div
+            className="fixed inset-0 bg-slate-950/50 backdrop-blur-[2px]"
+            onClick={() => setShowTargets(false)}
+          />
+          <div className="relative z-10 w-full sm:max-w-md bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-t-3xl sm:rounded-2xl overflow-hidden">
+            <div className="px-5 py-4 border-b border-slate-200 dark:border-slate-800 flex items-center justify-between">
+              <h3 className="text-base font-bold text-slate-900 dark:text-slate-100">
+                Thiết lập chỉ tiêu tháng
+              </h3>
+              <button
+                type="button"
+                onClick={() => setShowTargets(false)}
+                className="p-1.5 text-slate-400"
+              >
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+            <form onSubmit={handleSaveTargets} className="p-5 space-y-4 pb-safe">
+              <div className="grid grid-cols-2 gap-3">
+                <div>
+                  <label className="block text-xs font-medium text-slate-600 dark:text-slate-400 mb-1">
+                    Chỉ tiêu giường/ngày
+                  </label>
+                  <input
+                    type="number"
+                    min={1}
+                    value={targetForm.bedTarget}
+                    onChange={(e) =>
+                      setTargetForm({ ...targetForm, bedTarget: Number(e.target.value) || 0 })
+                    }
+                    className="w-full h-10 px-3 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 text-sm font-mono"
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs font-medium text-slate-600 dark:text-slate-400 mb-1">
+                    Ngày ĐT trung bình
+                  </label>
+                  <input
+                    type="number"
+                    step="0.5"
+                    min={1}
+                    value={targetForm.avgTreatmentDays || 7}
+                    onChange={(e) =>
+                      setTargetForm({
+                        ...targetForm,
+                        avgTreatmentDays: Number(e.target.value) || 7,
+                      })
+                    }
+                    className="w-full h-10 px-3 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 text-sm font-mono"
+                  />
+                </div>
+                {PROCEDURE_META.map((m) => (
+                  <div key={m.key}>
+                    <label className="block text-xs font-medium text-slate-600 dark:text-slate-400 mb-1">
+                      {m.label}
+                    </label>
+                    <input
+                      type="number"
+                      min={0}
+                      value={targetForm[m.key]}
+                      onChange={(e) =>
+                        setTargetForm({ ...targetForm, [m.key]: Number(e.target.value) || 0 })
+                      }
+                      className="w-full h-10 px-3 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 text-sm font-mono"
+                    />
+                  </div>
+                ))}
               </div>
-              <h3 className="text-xl font-bold text-gray-900 dark:text-white mb-2">Xác nhận xóa</h3>
-              <p className="text-gray-500 dark:text-gray-400">Bạn có đồng ý xóa không?</p>
-            </div>
-            <div className="p-5 bg-gray-50 dark:bg-gray-800/50 flex gap-3">
-              <button
-                onClick={() => setDeleteConfirmId(null)}
-                className="flex-1 px-4 py-3 bg-white dark:bg-gray-800 border border-gray-200 dark:border-gray-600 text-gray-700 dark:text-gray-300 rounded-xl font-bold hover:bg-gray-50 dark:hover:bg-gray-700 transition-colors"
-              >
-                Hủy
-              </button>
-              <button
-                onClick={() => {
-                  deleteStatsReport(deleteConfirmId);
-                  setDeleteConfirmId(null);
-                }}
-                className="flex-1 px-4 py-3 bg-red-600 hover:bg-red-700 text-white rounded-xl font-bold transition-colors shadow-sm"
-              >
-                Đồng ý
-              </button>
-            </div>
+              <div className="pt-2 flex justify-end gap-2">
+                <button
+                  type="button"
+                  onClick={() => setShowTargets(false)}
+                  className="h-10 px-4 rounded-xl text-sm font-medium text-slate-600"
+                >
+                  Hủy
+                </button>
+                <button
+                  type="submit"
+                  disabled={saving}
+                  className="h-10 px-5 rounded-xl bg-violet-600 hover:bg-violet-700 dark:bg-violet-500 dark:hover:bg-violet-400 text-white text-sm font-semibold disabled:opacity-50"
+                >
+                  {saving ? 'Đang lưu...' : 'Lưu chỉ tiêu'}
+                </button>
+              </div>
+            </form>
           </div>
         </div>
       )}

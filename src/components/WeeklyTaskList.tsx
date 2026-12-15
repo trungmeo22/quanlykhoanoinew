@@ -1,322 +1,317 @@
-import React, { useState, useEffect } from 'react';
-import { WeeklyTask, TaskStatus } from '../types';
-import { Plus, Edit2, Trash2, CheckCircle2, Circle, Clock, AlertCircle } from 'lucide-react';
-import { db, auth } from '../firebase';
-import { collection, onSnapshot, addDoc, deleteDoc, doc, setDoc, query, orderBy } from 'firebase/firestore';
+import React, { useRef, useState } from 'react';
+import { deleteDoc, doc, setDoc } from 'firebase/firestore';
+import { format, isBefore, parseISO, startOfDay } from 'date-fns';
+import { Plus, CheckCircle2, Circle, Clock, Trash2, Edit2, X } from 'lucide-react';
+import { db } from '../firebase';
+import { useWardData } from '../context/WardDataContext';
+import { useToast } from '../context/ToastContext';
+import { useConfirmDelete } from '../context/ConfirmDeleteContext';
+import { TaskStatus, WeeklyTask } from '../types';
+import { AutoExpandField } from './AutoExpandField';
+import { createDraftDocId, useSubmitLock } from '../hooks/useSubmitGuard';
 
-export default function WeeklyTaskList() {
-  const [tasks, setTasks] = useState<WeeklyTask[]>([]);
-  const [isAdding, setIsAdding] = useState(false);
-  const [editingId, setEditingId] = useState<string | null>(null);
-  const [deleteConfirm, setDeleteConfirm] = useState<string | null>(null);
-  
-  // Form state
+const STATUS_CYCLE: Record<TaskStatus, TaskStatus> = {
+  'Chưa làm': 'Đang làm',
+  'Đang làm': 'Đã xong',
+  'Đã xong': 'Chưa làm',
+};
+
+interface WeeklyTaskListProps {
+  className?: string;
+}
+
+export default function WeeklyTaskList({ className = '' }: WeeklyTaskListProps) {
+  const { weeklyTasks } = useWardData();
+  const { showToast } = useToast();
+  const { confirmDelete } = useConfirmDelete();
+
+  const [filter, setFilter] = useState<'active' | 'all'>('active');
+  const [showForm, setShowForm] = useState(false);
+  const [editing, setEditing] = useState<WeeklyTask | null>(null);
   const [title, setTitle] = useState('');
   const [assignee, setAssignee] = useState('');
-  const [deadline, setDeadline] = useState('');
+  const [deadline, setDeadline] = useState(format(new Date(), 'yyyy-MM-dd'));
   const [status, setStatus] = useState<TaskStatus>('Chưa làm');
+  const [saving, setSaving] = useState(false);
+  const { runWithLock } = useSubmitLock();
+  const draftIdRef = useRef<string>('');
 
-  useEffect(() => {
-    if (!auth.currentUser) return;
-    const q = query(collection(db, 'weekly_tasks'), orderBy('deadline', 'asc'));
-    const unsubscribe = onSnapshot(q, (snapshot) => {
-      setTasks(snapshot.docs.map(doc => ({ ...doc.data(), id: doc.id } as WeeklyTask)));
-    }, (error) => {
-      console.error("Error fetching weekly tasks:", error);
-    });
-    return () => unsubscribe();
-  }, []);
+  const visibleTasks =
+    filter === 'active'
+      ? weeklyTasks.filter((t) => t.status !== 'Đã xong')
+      : weeklyTasks;
 
-  const handleAdd = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!title || !assignee || !deadline) return;
-    
-    const newTask: Omit<WeeklyTask, 'id'> = {
-      title,
-      assignee,
-      deadline,
-      status
-    };
-    
-    try {
-      await addDoc(collection(db, 'weekly_tasks'), newTask);
-      setIsAdding(false);
-      resetForm();
-    } catch (error) {
-      console.error("Error adding task:", error);
-    }
-  };
-
-  const handleEdit = (task: WeeklyTask) => {
-    setEditingId(task.id);
-    setTitle(task.title);
-    setAssignee(task.assignee);
-    setDeadline(task.deadline);
-    setStatus(task.status);
-    setIsAdding(true);
-  };
-
-  const handleUpdate = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!editingId) return;
-
-    const updatedTask = { title, assignee, deadline, status };
-    try {
-      await setDoc(doc(db, 'weekly_tasks', editingId), updatedTask, { merge: true });
-      setEditingId(null);
-      setIsAdding(false);
-      resetForm();
-    } catch (error) {
-      console.error("Error updating task:", error);
-    }
-  };
-
-  const handleDelete = async (id: string) => {
-    try {
-      await deleteDoc(doc(db, 'weekly_tasks', id));
-      setDeleteConfirm(null);
-    } catch (error) {
-      console.error("Error deleting task:", error);
-    }
-  };
-
-  const resetForm = () => {
+  const openAdd = () => {
+    setEditing(null);
+    draftIdRef.current = createDraftDocId('weekly_tasks');
     setTitle('');
     setAssignee('');
-    setDeadline('');
+    setDeadline(format(new Date(), 'yyyy-MM-dd'));
     setStatus('Chưa làm');
+    setShowForm(true);
   };
 
-  const getStatusColor = (status: TaskStatus) => {
-    switch (status) {
-      case 'Đã xong': return 'text-primary-600 bg-primary-50 dark:text-primary-400 dark:bg-primary-900/30 border-primary-200 dark:border-primary-800';
-      case 'Đang làm': return 'text-primary-600 bg-primary-50 dark:text-primary-400 dark:bg-primary-900/30 border-primary-200 dark:border-primary-800';
-      case 'Chưa làm': return 'text-gray-600 bg-gray-50 dark:text-gray-400 dark:bg-gray-800/50 border-gray-200 dark:border-gray-700';
-      default: return 'text-gray-600 bg-gray-50';
+  const openEdit = (t: WeeklyTask) => {
+    setEditing(t);
+    draftIdRef.current = t.id;
+    setTitle(t.title);
+    setAssignee(t.assignee);
+    setDeadline(t.deadline);
+    setStatus(t.status);
+    setShowForm(true);
+  };
+
+  const handleSave = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!title.trim() || !assignee.trim() || !deadline) return;
+    await runWithLock(async () => {
+      setSaving(true);
+      try {
+        const payload = {
+          title: title.trim(),
+          assignee: assignee.trim(),
+          deadline,
+          status,
+        };
+        const targetId = editing?.id || draftIdRef.current || createDraftDocId('weekly_tasks');
+        draftIdRef.current = targetId;
+        await setDoc(doc(db, 'weekly_tasks', targetId), payload, { merge: true });
+        showToast(editing ? 'Đã cập nhật công việc tuần.' : 'Đã thêm công việc mới.');
+        setShowForm(false);
+      } catch (err) {
+        console.error(err);
+        showToast('Không thể lưu công việc. Vui lòng thử lại.', 'error');
+      } finally {
+        setSaving(false);
+      }
+    });
+  };
+
+  const cycleStatus = async (task: WeeklyTask) => {
+    const next = STATUS_CYCLE[task.status] || 'Chưa làm';
+    try {
+      await setDoc(doc(db, 'weekly_tasks', task.id), { status: next }, { merge: true });
+    } catch (err) {
+      console.error(err);
+      showToast('Lỗi cập nhật trạng thái.', 'error');
     }
   };
 
-  const StatusIcon = ({ status }: { status: TaskStatus }) => {
-    if (status === 'Đã xong') return <CheckCircle2 className="w-4 h-4 mr-1.5" />;
-    if (status === 'Đang làm') return <Clock className="w-4 h-4 mr-1.5" />;
-    return <Circle className="w-4 h-4 mr-1.5" />;
+  const handleDelete = (task: WeeklyTask) => {
+    confirmDelete({
+      title: 'Xóa công việc?',
+      description: `Công việc “${task.title}” sẽ bị xóa khỏi danh sách tuần. Thao tác này không thể hoàn tác.`,
+      onConfirm: async () => {
+        try {
+          await deleteDoc(doc(db, 'weekly_tasks', task.id));
+          showToast('Đã xóa công việc.');
+        } catch (err) {
+          console.error(err);
+          showToast('Không thể xóa công việc.', 'error');
+        }
+      },
+    });
   };
 
-  // Format date from YYYY-MM-DD to DD/MM
-  const formatDate = (dateString: string) => {
-    if (!dateString) return '';
-    const parts = dateString.split('-');
-    if (parts.length === 3) {
-      return `${parts[2]}/${parts[1]}`;
-    }
-    return dateString;
-  };
+  const todayStart = startOfDay(new Date());
 
   return (
-    <div className="mt-8 bg-white dark:bg-gray-800 rounded-2xl shadow-sm border border-gray-200 dark:border-gray-700 overflow-hidden">
-      <div className="p-4 sm:p-6 border-b border-gray-200 dark:border-gray-700 flex justify-between items-center bg-gray-50 dark:bg-gray-800/50">
-        <h2 className="text-lg font-bold text-primary-600 dark:text-primary-400">Công Việc Tuần</h2>
-        {!isAdding && (
+    <section
+      className={`bg-white dark:bg-[#111325] border border-[#EAE6F6] dark:border-[#242640] rounded-2xl flex flex-col overflow-hidden ${className}`}
+    >
+      <div className="px-4 py-2.5 border-b border-[#D9F2E4] dark:border-[#242640] bg-[#ECFBF3] dark:bg-emerald-950/20 flex items-center justify-between gap-2 shrink-0">
+        <h2 className="text-sm font-bold text-slate-900 dark:text-slate-100 tabular-nums">
+          Công việc tuần ({weeklyTasks.filter((t) => t.status !== 'Đã xong').length})
+        </h2>
+
+        <div className="flex items-center gap-2">
+          <div className="inline-flex p-0.5 rounded-lg bg-[#DDF5E8] dark:bg-slate-800">
+            <button
+              type="button"
+              onClick={() => setFilter('active')}
+              className={`px-2.5 py-1 rounded-md text-xs font-medium transition-colors whitespace-nowrap ${
+                filter === 'active'
+                  ? 'bg-white dark:bg-slate-900 text-emerald-800 dark:text-emerald-300 shadow-xs font-semibold'
+                  : 'text-slate-500 dark:text-slate-400'
+              }`}
+            >
+              Đang mở
+            </button>
+            <button
+              type="button"
+              onClick={() => setFilter('all')}
+              className={`px-2.5 py-1 rounded-md text-xs font-medium transition-colors whitespace-nowrap ${
+                filter === 'all'
+                  ? 'bg-white dark:bg-slate-900 text-emerald-800 dark:text-emerald-300 shadow-xs font-semibold'
+                  : 'text-slate-500 dark:text-slate-400'
+              }`}
+            >
+              Tất cả
+            </button>
+          </div>
           <button
-            onClick={() => { setIsAdding(true); setEditingId(null); resetForm(); }}
-            className="inline-flex items-center px-4 py-2 border border-transparent text-sm font-medium rounded-xl shadow-sm text-white bg-primary-600 hover:bg-primary-700 focus:outline-none focus:ring-2 focus:ring-offset-2 focus:ring-primary-500/50 transition-colors"
+            type="button"
+            onClick={openAdd}
+            className="h-8 px-2.5 rounded-lg border border-[#C7ECD9] dark:border-slate-700 bg-white dark:bg-slate-900 hover:border-violet-500 text-slate-700 dark:text-slate-200 hover:text-violet-600 dark:hover:text-violet-400 text-xs font-semibold inline-flex items-center gap-1 whitespace-nowrap transition-colors"
           >
-            <Plus className="w-4 h-4 mr-1.5" /> Báo công việc tuần
+            <Plus className="w-3.5 h-3.5" />
+            <span>Thêm</span>
           </button>
-        )}
+        </div>
       </div>
 
-      {isAdding && (
-        <div className="p-4 sm:p-6 bg-white dark:bg-gray-800 border-b border-gray-200 dark:border-gray-700">
-          <h3 className="text-lg font-medium text-gray-900 dark:text-white mb-4">
-            {editingId ? 'Chỉnh sửa công việc' : 'Thêm công việc mới'}
-          </h3>
-          <form onSubmit={editingId ? handleUpdate : handleAdd} className="space-y-4">
-            <div>
-              <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">Công việc</label>
-              <textarea
-                placeholder="Nhập nội dung công việc..."
-                value={title}
-                onChange={(e) => setTitle(e.target.value)}
-                className="block w-full rounded-xl border-gray-300 dark:border-gray-600 shadow-sm focus:border-primary-500 focus:ring-primary-500 sm:text-sm dark:bg-gray-700 p-3 border min-h-[80px]"
-                required
-              />
-            </div>
-            
-            <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
-              <div>
-                <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">Phụ trách</label>
-                <input
-                  type="text"
-                  placeholder="Người phụ trách"
-                  value={assignee}
-                  onChange={(e) => setAssignee(e.target.value)}
-                  className="block w-full rounded-xl border-gray-300 dark:border-gray-600 shadow-sm focus:border-primary-500 focus:ring-primary-500 sm:text-sm dark:bg-gray-700 p-2.5 border"
-                  required
-                />
-              </div>
-              <div>
-                <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">Deadline</label>
-                <input
-                  type="date"
-                  value={deadline}
-                  onChange={(e) => setDeadline(e.target.value)}
-                  className="block w-full rounded-xl border-gray-300 dark:border-gray-600 shadow-sm focus:border-primary-500 focus:ring-primary-500 sm:text-sm dark:bg-gray-700 p-2.5 border"
-                  required
-                />
-              </div>
-              <div>
-                <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">Trạng thái</label>
-                <select
-                  value={status}
-                  onChange={(e) => setStatus(e.target.value as TaskStatus)}
-                  className="block w-full rounded-xl border-gray-300 dark:border-gray-600 shadow-sm focus:border-primary-500 focus:ring-primary-500 sm:text-sm dark:bg-gray-700 p-2.5 border"
-                >
-                  <option value="Chưa làm">Chưa làm</option>
-                  <option value="Đang làm">Đang làm</option>
-                  <option value="Đã xong">Đã xong</option>
-                </select>
-              </div>
-            </div>
-            
-            <div className="flex justify-end space-x-3 pt-4">
-              <button 
-                type="button" 
-                onClick={() => { setIsAdding(false); setEditingId(null); }} 
-                className="px-4 py-2 text-sm font-medium text-gray-700 bg-white border border-gray-300 rounded-xl shadow-sm hover:bg-gray-50 focus:outline-none focus:ring-2 focus:ring-offset-2 focus:ring-primary-500 dark:bg-gray-700 dark:text-gray-300 dark:border-gray-600 dark:hover:bg-gray-600"
-              >
-                Cancel
-              </button>
-              <button 
-                type="submit" 
-                className="px-4 py-2 text-sm font-medium text-white bg-primary-600 border border-transparent rounded-xl shadow-sm hover:bg-primary-700 focus:outline-none focus:ring-2 focus:ring-offset-2 focus:ring-primary-500"
-              >
-                Save
-              </button>
-            </div>
-          </form>
-        </div>
+      {showForm && (
+        <form
+          onSubmit={handleSave}
+          className="p-4 border-b border-[#EAE6F6] dark:border-slate-800 bg-[#FAF8FF] dark:bg-slate-950/50 space-y-3"
+        >
+          <div className="flex items-center justify-between">
+            <span className="text-xs font-semibold text-slate-700 dark:text-slate-300">
+              {editing ? 'Chỉnh sửa công việc' : 'Thêm công việc mới'}
+            </span>
+            <button
+              type="button"
+              onClick={() => setShowForm(false)}
+              className="p-1 text-slate-400 hover:text-slate-700 dark:hover:text-slate-200"
+            >
+              <X className="w-4 h-4" />
+            </button>
+          </div>
+          <AutoExpandField
+            required
+            allowNewlines
+            value={title}
+            onChange={(e) => setTitle(e.target.value)}
+            placeholder="Nội dung công việc..."
+            className="w-full h-9 px-3 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-sm text-slate-900 dark:text-slate-100 focus:outline-none focus:border-violet-500"
+          />
+          <div className="grid grid-cols-1 sm:grid-cols-3 items-start gap-2">
+            <AutoExpandField
+              required
+              value={assignee}
+              onChange={(e) => setAssignee(e.target.value)}
+              placeholder="Người phụ trách"
+              className="h-9 px-3 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-sm text-slate-900 dark:text-slate-100 focus:outline-none focus:border-violet-500"
+            />
+            <input
+              type="date"
+              required
+              value={deadline}
+              onChange={(e) => setDeadline(e.target.value)}
+              className="h-9 px-3 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-sm font-mono text-slate-900 dark:text-slate-100 focus:outline-none focus:border-violet-500"
+            />
+            <select
+              value={status}
+              onChange={(e) => setStatus(e.target.value as TaskStatus)}
+              className="h-9 px-2.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-sm text-slate-900 dark:text-slate-100 focus:outline-none focus:border-violet-500"
+            >
+              <option value="Chưa làm">Chưa làm</option>
+              <option value="Đang làm">Đang làm</option>
+              <option value="Đã xong">Đã xong</option>
+            </select>
+          </div>
+          <div className="flex justify-end gap-2">
+            <button
+              type="button"
+              onClick={() => setShowForm(false)}
+              className="h-8 px-3 rounded-lg text-xs font-medium text-slate-600 dark:text-slate-400 hover:bg-slate-200/60 dark:hover:bg-slate-800"
+            >
+              Hủy
+            </button>
+            <button
+              type="submit"
+              disabled={saving}
+              className="h-8 px-3.5 rounded-lg bg-violet-600 hover:bg-violet-700 dark:bg-violet-500 dark:hover:bg-violet-400 text-white text-xs font-semibold disabled:opacity-50"
+            >
+              {saving ? 'Đang lưu...' : 'Lưu việc'}
+            </button>
+          </div>
+        </form>
       )}
 
-      {/* Mobile View (Cards) */}
-      <div className="block sm:hidden p-4 space-y-4">
-        {tasks.map((task) => (
-          <div key={task.id} className="bg-white dark:bg-gray-800 rounded-xl border border-gray-200 dark:border-gray-700 shadow-sm p-4">
-            <div className="flex justify-between items-start mb-2">
-              <h3 className="text-sm font-medium text-gray-900 dark:text-white">{task.title}</h3>
-              <span className={`inline-flex items-center px-2.5 py-1 rounded-full text-xs font-medium border ${getStatusColor(task.status)}`}>
-                <StatusIcon status={task.status} />
-                {task.status}
-              </span>
-            </div>
-            <div className="flex justify-between items-center text-sm text-gray-500 dark:text-gray-400 mt-3">
-              <div className="flex flex-col space-y-1">
-                <span className="flex items-center"><span className="font-medium mr-1">Phụ trách:</span> {task.assignee}</span>
-                <span className="flex items-center"><span className="font-medium mr-1">Deadline:</span> {formatDate(task.deadline)}</span>
-              </div>
-              <div className="flex space-x-2">
-                <button onClick={() => handleEdit(task)} className="p-2 text-primary-600 bg-primary-50 rounded-lg hover:bg-primary-100 dark:text-primary-400 dark:bg-primary-900/30 dark:hover:bg-primary-900/50">
-                  <Edit2 className="w-4 h-4" />
-                </button>
-                <button onClick={() => setDeleteConfirm(task.id)} className="p-2 text-red-600 bg-red-50 rounded-lg hover:bg-red-100 dark:text-red-400 dark:bg-red-900/30 dark:hover:bg-red-900/50">
-                  <Trash2 className="w-4 h-4" />
-                </button>
-              </div>
-            </div>
+      <div className="divide-y divide-slate-100 dark:divide-slate-800 flex-1 min-h-0 overflow-y-auto">
+        {visibleTasks.length === 0 ? (
+          <div className="p-6 text-center">
+            <p className="text-xs text-slate-500 dark:text-slate-400">Chưa có công việc</p>
           </div>
-        ))}
-        {tasks.length === 0 && (
-          <div className="text-center py-8 text-gray-500 dark:text-gray-400">
-            Chưa có công việc nào.
-          </div>
+        ) : (
+          visibleTasks.map((task) => {
+            const parsedDeadline = task.deadline ? parseISO(task.deadline) : null;
+            const overdue =
+              task.status !== 'Đã xong' &&
+              parsedDeadline &&
+              !isNaN(parsedDeadline.getTime()) &&
+              isBefore(parsedDeadline, todayStart);
+
+            return (
+              <div
+                key={task.id}
+                className="px-4 py-2.5 flex items-start justify-between gap-2.5 hover:bg-[#FAF8FF] dark:hover:bg-slate-800/30 transition-colors"
+              >
+                <div className="flex items-start gap-3 min-w-0 flex-1">
+                  <button
+                    type="button"
+                    onClick={() => cycleStatus(task)}
+                    className="mt-0.5 shrink-0 text-slate-400 hover:text-violet-500 dark:hover:text-violet-400 transition-colors"
+                    title="Chuyển trạng thái"
+                  >
+                    {task.status === 'Đã xong' ? (
+                      <CheckCircle2 className="w-4 h-4 text-emerald-600 dark:text-emerald-400" />
+                    ) : task.status === 'Đang làm' ? (
+                      <Clock className="w-4 h-4 text-amber-600 dark:text-amber-400" />
+                    ) : (
+                      <Circle className="w-4 h-4" />
+                    )}
+                  </button>
+                  <div className="min-w-0">
+                    <div
+                      className={`text-sm font-medium leading-snug ${
+                        task.status === 'Đã xong'
+                          ? 'line-through text-slate-400 dark:text-slate-500'
+                          : 'text-slate-900 dark:text-slate-100'
+                      }`}
+                    >
+                      {task.title}
+                    </div>
+                    <div className="text-xs text-slate-500 dark:text-slate-400 mt-0.5 tabular-nums">
+                      <span>{task.assignee}</span>
+                      <span aria-hidden="true"> · </span>
+                      <span className={overdue ? 'text-red-600 dark:text-red-400 font-medium' : ''}>
+                        Hạn{' '}
+                        {parsedDeadline && !isNaN(parsedDeadline.getTime())
+                          ? format(parsedDeadline, 'dd/MM')
+                          : task.deadline}
+                        {overdue ? ' (Quá hạn)' : ''}
+                      </span>
+                      <span aria-hidden="true"> · </span>
+                      <span>{task.status}</span>
+                    </div>
+                  </div>
+                </div>
+
+                <div className="flex items-center gap-1 shrink-0">
+                  <button
+                    type="button"
+                    onClick={() => openEdit(task)}
+                    className="p-1.5 rounded-lg text-slate-400 hover:text-slate-700 dark:hover:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800"
+                    aria-label="Sửa công việc"
+                  >
+                    <Edit2 className="w-3.5 h-3.5" />
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => handleDelete(task)}
+                    className="p-1.5 rounded-lg text-slate-400 hover:text-red-600 dark:hover:text-red-400 hover:bg-red-50 dark:hover:bg-red-950/40"
+                    aria-label="Xóa công việc"
+                  >
+                    <Trash2 className="w-3.5 h-3.5" />
+                  </button>
+                </div>
+              </div>
+            );
+          })
         )}
       </div>
-
-      {/* Desktop/Tablet View (Table) */}
-      <div className="hidden sm:block overflow-x-auto">
-        <table className="min-w-full divide-y divide-gray-200 dark:divide-gray-700">
-          <thead className="bg-gray-50 dark:bg-gray-800/50">
-            <tr>
-              <th scope="col" className="px-6 py-3 text-left text-xs font-medium text-primary-600 dark:text-primary-400 uppercase tracking-wider w-2/5">Công việc</th>
-              <th scope="col" className="px-6 py-3 text-left text-xs font-medium text-primary-600 dark:text-primary-400 uppercase tracking-wider w-1/5">Phụ trách</th>
-              <th scope="col" className="px-6 py-3 text-left text-xs font-medium text-primary-600 dark:text-primary-400 uppercase tracking-wider w-1/5">Deadline</th>
-              <th scope="col" className="px-6 py-3 text-left text-xs font-medium text-primary-600 dark:text-primary-400 uppercase tracking-wider">Trạng thái</th>
-              <th scope="col" className="relative px-6 py-3"><span className="sr-only">Thao tác</span></th>
-            </tr>
-          </thead>
-          <tbody className="bg-white dark:bg-gray-800 divide-y divide-gray-200 dark:divide-gray-700">
-            {tasks.map((task) => (
-              <tr key={task.id} className="hover:bg-gray-50 dark:hover:bg-gray-700/50 transition-colors">
-                <td className="px-6 py-4">
-                  <div className="text-sm font-medium text-gray-900 dark:text-white">
-                    {task.title}
-                  </div>
-                </td>
-                <td className="px-6 py-4 whitespace-nowrap">
-                  <div className="text-sm text-gray-500 dark:text-gray-400">{task.assignee}</div>
-                </td>
-                <td className="px-6 py-4 whitespace-nowrap">
-                  <div className="text-sm text-gray-500 dark:text-gray-400">{formatDate(task.deadline)}</div>
-                </td>
-                <td className="px-6 py-4 whitespace-nowrap">
-                  <span className={`inline-flex items-center px-2.5 py-1 rounded-full text-xs font-medium border ${getStatusColor(task.status)}`}>
-                    <StatusIcon status={task.status} />
-                    {task.status}
-                  </span>
-                </td>
-                <td className="px-6 py-4 whitespace-nowrap text-right text-sm font-medium">
-                  <div className="flex justify-end space-x-2">
-                    <button onClick={() => handleEdit(task)} className="p-1.5 text-primary-600 bg-primary-50 rounded-lg hover:bg-primary-100 dark:text-primary-400 dark:bg-primary-900/30 dark:hover:bg-primary-900/50" title="Edit">
-                      <Edit2 className="w-4 h-4" />
-                    </button>
-                    <button onClick={() => setDeleteConfirm(task.id)} className="p-1.5 text-red-600 bg-red-50 rounded-lg hover:bg-red-100 dark:text-red-400 dark:bg-red-900/30 dark:hover:bg-red-900/50" title="Delete">
-                      <Trash2 className="w-4 h-4" />
-                    </button>
-                  </div>
-                </td>
-              </tr>
-            ))}
-            {tasks.length === 0 && (
-              <tr>
-                <td colSpan={5} className="px-6 py-8 text-center text-sm text-gray-500 dark:text-gray-400">
-                  Chưa có công việc nào.
-                </td>
-              </tr>
-            )}
-          </tbody>
-        </table>
-      </div>
-
-      {/* Delete Confirmation Modal */}
-      {deleteConfirm && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/50 backdrop-blur-sm">
-          <div className="bg-white dark:bg-gray-800 rounded-2xl shadow-xl w-full max-w-sm overflow-hidden animate-in fade-in zoom-in duration-200">
-            <div className="p-6 text-center">
-              <div className="w-16 h-16 bg-red-100 dark:bg-red-900/30 rounded-full flex items-center justify-center mx-auto mb-4">
-                <AlertCircle className="w-8 h-8 text-red-600 dark:text-red-400" />
-              </div>
-              <h3 className="text-xl font-bold text-gray-900 dark:text-white mb-2">Xác nhận xoá</h3>
-              <p className="text-gray-500 dark:text-gray-400 mb-6">
-                Bạn có chắc muốn xoá công việc này?
-              </p>
-              <div className="flex gap-3">
-                <button
-                  onClick={() => setDeleteConfirm(null)}
-                  className="flex-1 px-4 py-2.5 rounded-xl font-medium text-gray-700 dark:text-gray-300 bg-gray-100 dark:bg-gray-700 hover:bg-gray-200 dark:hover:bg-gray-600 transition-colors"
-                >
-                  Hủy
-                </button>
-                <button
-                  onClick={() => handleDelete(deleteConfirm)}
-                  className="flex-1 px-4 py-2.5 rounded-xl font-medium text-white bg-red-600 hover:bg-red-700 transition-colors shadow-sm"
-                >
-                  Xoá
-                </button>
-              </div>
-            </div>
-          </div>
-        </div>
-      )}
-    </div>
+    </section>
   );
 }

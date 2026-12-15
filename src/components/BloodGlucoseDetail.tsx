@@ -1,561 +1,565 @@
-import React, { useState, useEffect } from 'react';
-import { ArrowLeft, Plus, Edit2, Trash2, Calendar as CalendarIcon, Clock, Activity } from 'lucide-react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
+import { collection, deleteDoc, doc, onSnapshot, query, setDoc, where } from 'firebase/firestore';
 import { format, parseISO } from 'date-fns';
-import { BGPatient } from './BloodGlucoseManagement';
-import { db, auth } from '../firebase';
-import { collection, onSnapshot, addDoc, deleteDoc, doc, setDoc, query, where, orderBy } from 'firebase/firestore';
-
-interface BGRecord {
-  id: string;
-  patientId: string;
-  date: string; // YYYY-MM-DD
-  time: string; // HH:mm
-  testResult?: number | '';
-  insulinType?: string;
-  dose?: number | '';
-  note?: string;
-  createdAt?: string;
-}
+import {
+  ArrowLeft,
+  Plus,
+  X,
+  Trash2,
+} from 'lucide-react';
+import { db } from '../firebase';
+import { AutoExpandField } from './AutoExpandField';
+import { Time24Input } from './Time24Input';
+import { useToast } from '../context/ToastContext';
+import { useConfirmDelete } from '../context/ConfirmDeleteContext';
+import { BGPatient, BGRecord } from '../types';
+import {
+  BG_SLOTS,
+  BGAnySlot,
+  buildDayMatrix,
+  computeInsulinAdjustments,
+  formatInsulinCompact,
+  getBGLevel,
+  getBGLevelClasses,
+  mapTimeToSlot,
+} from '../utils/bloodGlucoseHelpers';
+import { createDraftDocId, useSubmitLock } from '../hooks/useSubmitGuard';
 
 interface BloodGlucoseDetailProps {
   patient: BGPatient;
   onBack: () => void;
 }
 
-const TIME_SLOTS = ['06:00', '11:00', '17:00', '21:00'];
+function SlotSparkline({ values }: { values: number[] }) {
+  if (values.length === 0) {
+    return <div className="h-7 flex items-center text-[11px] text-slate-300 dark:text-slate-700">—</div>;
+  }
+
+  const w = 112;
+  const h = 28;
+  const padX = 5;
+  const padY = 5;
+  const minVal = Math.min(...values, 4);
+  const maxVal = Math.max(...values, 12);
+  const span = Math.max(maxVal - minVal, 1);
+
+  const pts = values.map((v, i) => {
+    const x =
+      values.length === 1
+        ? w / 2
+        : padX + (i / (values.length - 1)) * (w - padX * 2);
+    const y = h - padY - ((v - minVal) / span) * (h - padY * 2);
+    return { x, y, v, color: getBGLevelClasses(getBGLevel(v)).dotColor };
+  });
+
+  const linePoints = pts.map((p) => `${p.x.toFixed(1)},${p.y.toFixed(1)}`).join(' ');
+  const areaPath =
+    pts.length >= 2
+      ? `M ${pts[0].x.toFixed(1)},${h} L ${pts.map((p) => `${p.x.toFixed(1)},${p.y.toFixed(1)}`).join(' L ')} L ${pts[pts.length - 1].x.toFixed(1)},${h} Z`
+      : '';
+
+  return (
+    <svg width={w} height={h} viewBox={`0 0 ${w} ${h}`} className="overflow-visible shrink-0">
+      {areaPath && <path d={areaPath} fill="rgba(124, 58, 237, 0.12)" />}
+      {pts.length >= 2 && (
+        <polyline
+          fill="none"
+          stroke="#7c3aed"
+          strokeWidth="1.6"
+          strokeLinecap="round"
+          strokeLinejoin="round"
+          points={linePoints}
+        />
+      )}
+      {pts.map((p, idx) => (
+        <circle key={idx} cx={p.x} cy={p.y} r="2.6" fill={p.color} />
+      ))}
+    </svg>
+  );
+}
 
 export default function BloodGlucoseDetail({ patient, onBack }: BloodGlucoseDetailProps) {
+  const { showToast } = useToast();
+  const { confirmDelete: askConfirmDelete } = useConfirmDelete();
   const [records, setRecords] = useState<BGRecord[]>([]);
+  const [showAdd, setShowAdd] = useState(false);
+  const [editing, setEditing] = useState<BGRecord | null>(null);
+  const [saving, setSaving] = useState(false);
+  const { runWithLock } = useSubmitLock();
+  const draftIdRef = useRef<string>('');
 
-  const [showAddForm, setShowAddForm] = useState(false);
-  const [editingRecord, setEditingRecord] = useState<BGRecord | null>(null);
-  const [deleteConfirm, setDeleteConfirm] = useState<string | null>(null);
-
-  // Add Form States
-  const [selectedDate, setSelectedDate] = useState(format(new Date(), 'yyyy-MM-dd'));
-  const [selectedTimes, setSelectedTimes] = useState<string[]>([]);
-  const [customTime, setCustomTime] = useState('');
-  const [formData, setFormData] = useState<Record<string, { testResult: number | ''; insulinType: string; dose: number | ''; note: string }>>({});
-
-  // Edit Form States
-  const [editTime, setEditTime] = useState('');
-  const [editTestResult, setEditTestResult] = useState<number | ''>('');
-  const [editInsulinType, setEditInsulinType] = useState('');
-  const [editDose, setEditDose] = useState<number | ''>('');
-  const [editNote, setEditNote] = useState('');
+  // Form states
+  const [date, setDate] = useState(format(new Date(), 'yyyy-MM-dd'));
+  const [time, setTime] = useState('06:00');
+  const [isOtherSlot, setIsOtherSlot] = useState(false);
+  const [testResult, setTestResult] = useState<string>('');
+  const [insulinType, setInsulinType] = useState('');
+  const [dose, setDose] = useState<string>('');
+  const [note, setNote] = useState('');
+  const timeInputRef = useRef<HTMLSelectElement>(null);
 
   useEffect(() => {
-    if (!auth.currentUser) return;
     const q = query(collection(db, 'bg_records'), where('patientId', '==', patient.id));
-    const unsubscribe = onSnapshot(q, (snapshot) => {
-      setRecords(snapshot.docs.map(doc => ({ ...doc.data(), id: doc.id } as BGRecord)));
-    }, (error) => {
-      console.error("Error fetching bg_records:", error);
-    });
-
-    return () => unsubscribe();
+    const unsub = onSnapshot(
+      q,
+      (snap) => {
+        const list = snap.docs.map((d) => ({ ...(d.data() as BGRecord), id: d.id }));
+        list.sort((a, b) => `${b.date}T${b.time}`.localeCompare(`${a.date}T${a.time}`));
+        setRecords(list);
+      },
+      (err) => console.error('bg_records listener error:', err)
+    );
+    return () => unsub();
   }, [patient.id]);
 
-  const toggleTimeSlot = (time: string) => {
-    if (selectedTimes.includes(time)) {
-      setSelectedTimes(selectedTimes.filter(t => t !== time));
-      const newFormData = { ...formData };
-      delete newFormData[time];
-      setFormData(newFormData);
+  // All day rows (descending: newest day on top)
+  const allDayRows = useMemo(() => buildDayMatrix(records), [records]);
+
+  const filteredRows = allDayRows;
+
+  const rangeDateSpan = useMemo(() => {
+    if (filteredRows.length === 0) return '';
+    const newest = filteredRows[0].date;
+    const oldest = filteredRows[filteredRows.length - 1].date;
+    const d1 = parseISO(oldest);
+    const d2 = parseISO(newest);
+    if (isNaN(d1.getTime()) || isNaN(d2.getTime())) return '';
+    if (oldest === newest) return format(d2, 'dd/MM/yyyy');
+    return `${format(d1, 'dd/MM')} – ${format(d2, 'dd/MM/yyyy')} (${filteredRows.length} ngày)`;
+  }, [filteredRows]);
+
+  // Sparkline trend per time slot (chronological oldest -> newest)
+  const slotTrends = useMemo(() => {
+    const asc = [...filteredRows].reverse();
+    return BG_SLOTS.map((slot) => {
+      const values: number[] = [];
+      asc.forEach((row) => {
+        const recs = row.slots[slot.id];
+        const last = recs[recs.length - 1];
+        if (last && last.testResult !== '' && last.testResult !== undefined) {
+          const n = Number(last.testResult);
+          if (!isNaN(n) && n > 0) values.push(n);
+        }
+      });
+      const first = values.length > 0 ? values[0] : null;
+      const latest = values.length > 0 ? values[values.length - 1] : null;
+      const delta = first !== null && latest !== null && values.length >= 2 ? latest - first : null;
+      return { ...slot, values, first, latest, delta };
+    });
+  }, [filteredRows]);
+
+  // Insulin adjustment history
+  const insulinHistory = useMemo(() => computeInsulinAdjustments(allDayRows).slice(0, 6), [allDayRows]);
+
+  const openAdd = (prefillDate?: string, prefillSlot?: BGAnySlot) => {
+    setEditing(null);
+    draftIdRef.current = createDraftDocId('bg_records');
+    setDate(prefillDate || format(new Date(), 'yyyy-MM-dd'));
+    if (prefillSlot === 'other') {
+      setIsOtherSlot(true);
+      setTime(format(new Date(), 'HH:mm'));
     } else {
-      setSelectedTimes([...selectedTimes, time]);
-      setFormData({
-        ...formData,
-        [time]: { testResult: '', insulinType: '', dose: '', note: '' }
-      });
+      setIsOtherSlot(false);
+      setTime(prefillSlot || '06:00');
     }
+    setTestResult('');
+    setInsulinType('');
+    setDose('');
+    setNote('');
+    setShowAdd(true);
   };
 
-  const handleAddCustomTime = () => {
-    if (customTime && !selectedTimes.includes(customTime)) {
-      setSelectedTimes([...selectedTimes, customTime]);
-      setFormData({
-        ...formData,
-        [customTime]: { testResult: '', insulinType: '', dose: '', note: '' }
-      });
-      setCustomTime('');
-    }
+  const openEdit = (r: BGRecord) => {
+    setEditing(r);
+    draftIdRef.current = r.id;
+    setDate(r.date);
+    setTime(r.time || '06:00');
+    setIsOtherSlot(r.slotType === 'other');
+    setTestResult(r.testResult !== undefined && r.testResult !== '' ? String(r.testResult) : '');
+    setInsulinType(r.insulinType || '');
+    setDose(r.dose !== undefined && r.dose !== '' ? String(r.dose) : '');
+    setNote(r.note || '');
+    setShowAdd(true);
   };
 
-  const handleFormDataChange = (time: string, field: string, value: any) => {
-    setFormData({
-      ...formData,
-      [time]: {
-        ...formData[time],
-        [field]: value
+  const handleSave = async (e: React.FormEvent) => {
+    e.preventDefault();
+    await runWithLock(async () => {
+      setSaving(true);
+      try {
+        const payload = {
+          patientId: patient.id,
+          date,
+          time,
+          slotType: isOtherSlot ? ('other' as const) : mapTimeToSlot(time),
+          testResult: testResult === '' ? '' : Number(testResult),
+          insulinType: insulinType.trim(),
+          dose: dose === '' ? '' : Number(dose),
+          note: note.trim(),
+          createdAt: editing?.createdAt || new Date().toISOString(),
+        };
+        const targetId = editing?.id || draftIdRef.current || createDraftDocId('bg_records');
+        draftIdRef.current = targetId;
+        await setDoc(doc(db, 'bg_records', targetId), payload, { merge: true });
+        showToast(editing ? 'Đã cập nhật chỉ số đường huyết.' : 'Đã lưu chỉ số đường huyết mới.');
+        setShowAdd(false);
+      } catch (err) {
+        console.error(err);
+        showToast('Không thể lưu dữ liệu đường huyết.', 'error');
+      } finally {
+        setSaving(false);
       }
     });
   };
 
-  const handleSaveNewDay = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (selectedTimes.length === 0) return;
-
-    const newRecords: BGRecord[] = selectedTimes.map(time => ({
-      id: Date.now().toString() + Math.random().toString(),
-      patientId: patient.id,
-      date: selectedDate,
-      time,
-      testResult: formData[time].testResult,
-      insulinType: formData[time].insulinType,
-      dose: formData[time].dose,
-      note: formData[time].note,
-      createdAt: new Date().toISOString()
-    }));
-
-    try {
-      await Promise.all(newRecords.map(async (record) => {
-        await addDoc(collection(db, 'bg_records'), record);
-      }));
-      resetAddForm();
-    } catch (error) {
-      console.error("Error saving new day records:", error);
-    }
+  const handleDeleteEditing = () => {
+    if (!editing) return;
+    const target = editing;
+    askConfirmDelete({
+      title: 'Xóa mốc đường huyết?',
+      description: `Chỉ số lúc ${target.time || '—'} ngày ${target.date || '—'} của ${patient.name} sẽ bị xóa. Thao tác này không thể hoàn tác.`,
+      onConfirm: async () => {
+        setSaving(true);
+        try {
+          await deleteDoc(doc(db, 'bg_records', target.id));
+          setShowAdd(false);
+          setEditing(null);
+          showToast('Đã xóa bản ghi đường huyết.');
+        } catch (err) {
+          console.error(err);
+          showToast('Không thể xóa bản ghi.', 'error');
+        } finally {
+          setSaving(false);
+        }
+      },
+    });
   };
-
-  const handleEditClick = (record: BGRecord) => {
-    setEditingRecord(record);
-    setEditTime(record.time);
-    setEditTestResult(record.testResult ?? '');
-    setEditInsulinType(record.insulinType || '');
-    setEditDose(record.dose ?? '');
-    setEditNote(record.note || '');
-  };
-
-  const handleSaveEdit = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!editingRecord) return;
-
-    const updatedRecord = { ...editingRecord, time: editTime, testResult: editTestResult, insulinType: editInsulinType, dose: editDose, note: editNote };
-    try {
-      await setDoc(doc(db, 'bg_records', editingRecord.id), updatedRecord);
-      setEditingRecord(null);
-    } catch (error) {
-      console.error("Error saving edit:", error);
-    }
-  };
-
-  const handleDelete = async (id: string) => {
-    try {
-      await deleteDoc(doc(db, 'bg_records', id));
-      setDeleteConfirm(null);
-    } catch (error) {
-      console.error("Error deleting record:", error);
-    }
-  };
-
-  const resetAddForm = () => {
-    setShowAddForm(false);
-    setSelectedDate(format(new Date(), 'yyyy-MM-dd'));
-    setSelectedTimes([]);
-    setFormData({});
-    setCustomTime('');
-  };
-
-  // Group records by date
-  const groupedRecords = records.reduce((acc, record) => {
-    if (!acc[record.date]) {
-      acc[record.date] = [];
-    }
-    acc[record.date].push(record);
-    return acc;
-  }, {} as Record<string, BGRecord[]>);
-
-  // Sort dates descending, and times ascending within each date
-  const sortedDates = Object.keys(groupedRecords).sort((a, b) => b.localeCompare(a));
-  sortedDates.forEach(date => {
-    groupedRecords[date].sort((a, b) => a.time.localeCompare(b.time));
-  });
 
   return (
-    <div className="space-y-6 animate-in fade-in duration-500">
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-        <div className="flex items-center space-x-4">
-          <button 
+    <div className="space-y-4">
+      {/* Top Bar */}
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div className="flex items-center gap-2.5 min-w-0">
+          <button
+            type="button"
             onClick={onBack}
-            className="p-2 hover:bg-gray-100 dark:hover:bg-gray-800 rounded-full transition-colors flex-shrink-0"
+            className="min-h-[40px] min-w-[40px] rounded-xl border border-[#EAE6F6] dark:border-slate-800 bg-white dark:bg-[#111325] inline-flex items-center justify-center text-slate-600 dark:text-slate-300 hover:border-violet-500 shrink-0"
+            aria-label="Quay lại"
           >
-            <ArrowLeft className="w-6 h-6 text-gray-600 dark:text-gray-300" />
+            <ArrowLeft className="w-4 h-4" />
           </button>
-          <div>
-            <h1 className="text-2xl font-bold text-gray-900 dark:text-white">{patient.name}</h1>
-            <div className="flex items-center gap-2 text-sm text-gray-500 dark:text-gray-400 mt-1">
-              <span>{patient.room}</span>
-              <span>•</span>
-              <span>{patient.doctor}</span>
+          <div className="min-w-0">
+            <h2 className="text-lg sm:text-xl font-bold text-slate-900 dark:text-slate-100 truncate">
+              {patient.name}
+            </h2>
+            <div className="text-xs text-slate-500 dark:text-slate-400 tabular-nums truncate">
+              Phòng {patient.room || '—'} · BS {patient.doctor || '—'}
+              {rangeDateSpan ? ` · ${rangeDateSpan}` : ''}
             </div>
           </div>
         </div>
-        <button
-          onClick={() => setShowAddForm(true)}
-          className="flex items-center justify-center px-4 py-2 bg-blue-600 text-white rounded-xl hover:bg-blue-700 transition-colors shadow-sm"
-        >
-          <Plus className="w-5 h-5 mr-2" />
-          Thêm lượt test đường mới
-        </button>
+
+        <div className="flex items-center gap-2 shrink-0">
+          <button
+            type="button"
+            onClick={() => openAdd()}
+            className="h-9 px-3.5 rounded-xl bg-violet-600 hover:bg-violet-700 dark:bg-violet-500 dark:hover:bg-violet-400 text-white text-xs font-semibold inline-flex items-center gap-1.5 whitespace-nowrap"
+          >
+            <Plus className="w-4 h-4" />
+            <span>Nhập đường huyết</span>
+          </button>
+        </div>
       </div>
 
-      {showAddForm && (
-        <div className="bg-white dark:bg-gray-800 p-6 rounded-2xl shadow-sm border border-gray-100 dark:border-gray-700">
-          <h2 className="text-lg font-bold text-gray-900 dark:text-white mb-4">Thêm lượt test đường mới</h2>
-          <form onSubmit={handleSaveNewDay} className="space-y-6">
-            <div>
-              <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">Ngày theo dõi</label>
-              <input
-                type="date"
-                required
-                value={selectedDate}
-                onChange={(e) => setSelectedDate(e.target.value)}
-                className="w-full sm:w-auto px-4 py-2 rounded-xl border border-gray-200 dark:border-gray-600 bg-white dark:bg-gray-700 text-gray-900 dark:text-white focus:ring-2 focus:ring-blue-500 outline-none transition-all"
-              />
+      {/* Main Responsive Split: Table (8 cols) + Trends & Insulin History (4 cols) */}
+      <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 items-start">
+        {/* Left: Matrix Table */}
+        <div className="lg:col-span-8 space-y-3">
+          {filteredRows.length === 0 ? (
+            <div className="bg-white dark:bg-[#111325] border border-[#EAE6F6] dark:border-[#242640] rounded-2xl p-10 text-center">
+              <p className="text-sm text-slate-500 dark:text-slate-400">Chưa có dữ liệu đường huyết</p>
+              <button
+                type="button"
+                onClick={() => openAdd()}
+                className="mt-3 h-9 px-4 rounded-xl bg-violet-600 hover:bg-violet-700 dark:bg-violet-500 dark:hover:bg-violet-400 text-white text-xs font-semibold inline-flex items-center gap-1.5"
+              >
+                <Plus className="w-4 h-4" />
+                <span>Nhập chỉ số đầu tiên</span>
+              </button>
             </div>
-
-            <div>
-              <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-2">Chọn các mốc giờ</label>
-              <div className="flex flex-wrap gap-2 mb-3">
-                {TIME_SLOTS.map(time => (
-                  <button
-                    key={time}
-                    type="button"
-                    onClick={() => toggleTimeSlot(time)}
-                    className={`px-4 py-2 rounded-xl border font-medium transition-colors ${
-                      selectedTimes.includes(time)
-                        ? 'bg-blue-50 border-blue-200 text-blue-700 dark:bg-blue-900/30 dark:border-blue-800 dark:text-blue-400'
-                        : 'bg-white border-gray-200 text-gray-700 hover:bg-gray-50 dark:bg-gray-800 dark:border-gray-700 dark:text-gray-300 dark:hover:bg-gray-700'
-                    }`}
-                  >
-                    {time}
-                  </button>
-                ))}
-              </div>
-              <div className="flex items-center gap-2 max-w-xs">
-                <input
-                  type="time"
-                  value={customTime}
-                  onChange={(e) => setCustomTime(e.target.value)}
-                  className="flex-1 px-4 py-2 rounded-xl border border-gray-200 dark:border-gray-600 bg-white dark:bg-gray-700 text-gray-900 dark:text-white focus:ring-2 focus:ring-blue-500 outline-none transition-all"
-                />
-                <button
-                  type="button"
-                  onClick={handleAddCustomTime}
-                  disabled={!customTime}
-                  className="px-4 py-2 bg-gray-100 dark:bg-gray-700 text-gray-700 dark:text-gray-300 rounded-xl hover:bg-gray-200 dark:hover:bg-gray-600 transition-colors disabled:opacity-50 font-medium"
-                >
-                  Thêm giờ
-                </button>
-              </div>
-            </div>
-
-            {selectedTimes.length > 0 && (
-              <div className="space-y-4 border-t border-gray-100 dark:border-gray-700 pt-4">
-                <h3 className="font-medium text-gray-900 dark:text-white">Nhập kết quả cho các mốc giờ:</h3>
-                {selectedTimes.sort().map(time => (
-                  <div key={time} className="p-4 bg-gray-50 dark:bg-gray-900/50 rounded-xl border border-gray-100 dark:border-gray-700">
-                    <div className="font-bold text-blue-600 dark:text-blue-400 mb-3 flex items-center">
-                      <Clock className="w-4 h-4 mr-2" />
-                      {time}
+          ) : (
+            <div className="bg-white dark:bg-[#111325] border border-[#EAE6F6] dark:border-[#242640] rounded-2xl overflow-hidden">
+              {/* Mobile single-frame layout (no horizontal scroll) */}
+              <div className="sm:hidden divide-y divide-[#F1EEF9] dark:divide-slate-800">
+                {filteredRows.map((row) => (
+                  <div key={row.date} className="p-3 space-y-2">
+                    <div className="flex items-center justify-between gap-2">
+                      <div className="flex items-baseline gap-2">
+                        <span className="font-mono text-sm font-bold text-slate-900 dark:text-slate-100 tabular-nums">
+                          {row.ddmm}
+                        </span>
+                        <span className="text-xs text-slate-500 dark:text-slate-400">
+                          {row.weekdayFull}
+                        </span>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => openAdd(row.date, 'other')}
+                        className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-[11px] font-semibold text-violet-700 dark:text-violet-300 bg-[#F3EEFF] dark:bg-violet-950/40 hover:bg-[#EAE2FF] dark:hover:bg-violet-900/40 transition-colors"
+                      >
+                        <Plus className="w-3 h-3" />
+                        <span>Mốc khác</span>
+                      </button>
                     </div>
-                    <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
-                      <div>
-                        <label className="block text-xs font-medium text-gray-500 dark:text-gray-400 mb-1">Kết quả test (mmol/L)</label>
-                        <input
-                          type="number"
-                          step="0.1"
-                          value={formData[time]?.testResult ?? ''}
-                          onChange={(e) => handleFormDataChange(time, 'testResult', e.target.value ? Number(e.target.value) : '')}
-                          className="w-full px-3 py-2 rounded-lg border border-gray-200 dark:border-gray-600 bg-white dark:bg-gray-800 text-gray-900 dark:text-white focus:ring-2 focus:ring-blue-500 outline-none transition-all text-sm"
-                          placeholder="VD: 8.2"
-                        />
-                      </div>
-                      <div>
-                        <label className="block text-xs font-medium text-gray-500 dark:text-gray-400 mb-1">Loại Insulin</label>
-                        <input
-                          type="text"
-                          value={formData[time]?.insulinType ?? ''}
-                          onChange={(e) => handleFormDataChange(time, 'insulinType', e.target.value)}
-                          className="w-full px-3 py-2 rounded-lg border border-gray-200 dark:border-gray-600 bg-white dark:bg-gray-800 text-gray-900 dark:text-white focus:ring-2 focus:ring-blue-500 outline-none transition-all text-sm"
-                          placeholder="VD: Actrapid"
-                        />
-                      </div>
-                      <div>
-                        <label className="block text-xs font-medium text-gray-500 dark:text-gray-400 mb-1">Liều lượng (UI)</label>
-                        <input
-                          type="number"
-                          value={formData[time]?.dose ?? ''}
-                          onChange={(e) => handleFormDataChange(time, 'dose', e.target.value ? Number(e.target.value) : '')}
-                          className="w-full px-3 py-2 rounded-lg border border-gray-200 dark:border-gray-600 bg-white dark:bg-gray-800 text-gray-900 dark:text-white focus:ring-2 focus:ring-blue-500 outline-none transition-all text-sm"
-                          placeholder="VD: 4"
-                        />
-                      </div>
-                      <div className="sm:col-span-3">
-                        <label className="block text-xs font-medium text-gray-500 dark:text-gray-400 mb-1">Chú thích</label>
-                        <input
-                          type="text"
-                          value={formData[time]?.note ?? ''}
-                          onChange={(e) => handleFormDataChange(time, 'note', e.target.value)}
-                          className="w-full px-3 py-2 rounded-lg border border-gray-200 dark:border-gray-600 bg-white dark:bg-gray-800 text-gray-900 dark:text-white focus:ring-2 focus:ring-blue-500 outline-none transition-all text-sm"
-                          placeholder="VD: Trước ăn sáng, sau ăn trưa..."
-                        />
-                      </div>
+
+                    <div className="grid grid-cols-4 gap-1.5">
+                      {BG_SLOTS.map((slot) => {
+                        const cellRecs = row.slots[slot.id];
+                        if (cellRecs.length === 0) {
+                          return (
+                            <button
+                              key={slot.id}
+                              type="button"
+                              onClick={() => openAdd(row.date, slot.id)}
+                              className="min-h-[54px] rounded-xl bg-[#FAF8FF] dark:bg-slate-950/50 border border-dashed border-[#E5E0F5] dark:border-slate-800 flex flex-col items-center justify-center gap-0.5 text-slate-400 dark:text-slate-600 hover:border-violet-300 hover:text-violet-600 dark:hover:text-violet-400 transition-colors"
+                              aria-label={`Thêm ${row.ddmm} ${slot.timeLabel}`}
+                            >
+                              <span className="font-mono text-[10px] font-semibold text-slate-500 dark:text-slate-400">
+                                {slot.timeLabel}
+                              </span>
+                              <span className="font-mono text-xs leading-none">—</span>
+                            </button>
+                          );
+                        }
+
+                        return (
+                          <div key={slot.id} className="space-y-1">
+                            {cellRecs.map((rec) => {
+                              const level = getBGLevel(rec.testResult);
+                              const cls = getBGLevelClasses(level);
+                              const insText = formatInsulinCompact(rec);
+                              const hasVal =
+                                rec.testResult !== undefined && rec.testResult !== '';
+
+                              return (
+                                <button
+                                  key={rec.id}
+                                  type="button"
+                                  onClick={() => openEdit(rec)}
+                                  className={`w-full min-h-[54px] rounded-xl px-1 py-1.5 flex flex-col items-center justify-center text-center transition-all hover:ring-1 hover:ring-violet-500/40 ${cls.pillBg}`}
+                                >
+                                  <span className="font-mono text-[10px] font-medium text-slate-500 dark:text-slate-400 leading-none mb-0.5">
+                                    {slot.timeLabel}
+                                  </span>
+                                  <span
+                                    className={`font-mono text-sm font-bold tabular-nums leading-tight ${cls.text}`}
+                                  >
+                                    {hasVal ? rec.testResult : '—'}
+                                  </span>
+                                  {insText && (
+                                    <span className="mt-0.5 max-w-full truncate text-[10px] leading-tight text-slate-600 dark:text-slate-300 font-medium px-0.5">
+                                      {insText}
+                                    </span>
+                                  )}
+                                </button>
+                              );
+                            })}
+                          </div>
+                        );
+                      })}
                     </div>
+
+                    {row.otherRecords.length > 0 && (
+                      <div className="pt-1 flex flex-wrap items-center gap-1.5">
+                        <span className="text-[11px] font-semibold text-violet-600 dark:text-violet-400 mr-0.5">
+                          Đột xuất:
+                        </span>
+                        {row.otherRecords.map((rec) => {
+                          const level = getBGLevel(rec.testResult);
+                          const cls = getBGLevelClasses(level);
+                          const insText = formatInsulinCompact(rec);
+                          const hasVal =
+                            rec.testResult !== undefined && rec.testResult !== '';
+
+                          return (
+                            <button
+                              key={rec.id}
+                              type="button"
+                              onClick={() => openEdit(rec)}
+                              className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-xs transition-all hover:ring-1 hover:ring-violet-500/40 ${cls.pillBg}`}
+                            >
+                              <span className="font-mono text-[11px] font-semibold text-violet-600 dark:text-violet-400 tabular-nums">
+                                {rec.time || '—'}
+                              </span>
+                              <span className={`font-mono font-bold tabular-nums ${cls.text}`}>
+                                {hasVal ? rec.testResult : '—'}
+                              </span>
+                              {insText && (
+                                <span className="text-[10px] text-slate-600 dark:text-slate-300 font-medium">
+                                  · {insText}
+                                </span>
+                              )}
+                            </button>
+                          );
+                        })}
+                      </div>
+                    )}
                   </div>
                 ))}
               </div>
-            )}
 
-            <div className="flex justify-end gap-3 pt-4 border-t border-gray-100 dark:border-gray-700">
-              <button
-                type="button"
-                onClick={resetAddForm}
-                className="px-6 py-2 rounded-xl border border-gray-200 dark:border-gray-600 text-gray-700 dark:text-gray-300 hover:bg-gray-50 dark:hover:bg-gray-700 transition-colors font-medium"
-              >
-                Cancel
-              </button>
-              <button
-                type="submit"
-                disabled={selectedTimes.length === 0}
-                className="px-6 py-2 rounded-xl bg-blue-600 text-white hover:bg-blue-700 transition-colors font-medium shadow-sm disabled:opacity-50 disabled:cursor-not-allowed"
-              >
-                Save
-              </button>
-            </div>
-          </form>
-        </div>
-      )}
-
-      {/* Edit Form Modal */}
-      {editingRecord && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/50 backdrop-blur-sm animate-in fade-in duration-200">
-          <div className="bg-white dark:bg-gray-800 rounded-2xl p-6 w-full max-w-md shadow-xl">
-            <h3 className="text-lg font-bold text-gray-900 dark:text-white mb-4">Sửa kết quả ({editingRecord.time})</h3>
-            <form onSubmit={handleSaveEdit} className="space-y-4">
-              <div>
-                <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">Giờ</label>
-                <input
-                  type="time"
-                  required
-                  value={editTime}
-                  onChange={(e) => setEditTime(e.target.value)}
-                  className="w-full px-4 py-2 rounded-xl border border-gray-200 dark:border-gray-600 bg-white dark:bg-gray-700 text-gray-900 dark:text-white focus:ring-2 focus:ring-blue-500 outline-none transition-all"
-                />
-              </div>
-              <div>
-                <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">Kết quả test (mmol/L)</label>
-                <input
-                  type="number"
-                  step="0.1"
-                  value={editTestResult}
-                  onChange={(e) => setEditTestResult(e.target.value ? Number(e.target.value) : '')}
-                  className="w-full px-4 py-2 rounded-xl border border-gray-200 dark:border-gray-600 bg-white dark:bg-gray-700 text-gray-900 dark:text-white focus:ring-2 focus:ring-blue-500 outline-none transition-all"
-                />
-              </div>
-              <div>
-                <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">Loại Insulin</label>
-                <input
-                  type="text"
-                  value={editInsulinType}
-                  onChange={(e) => setEditInsulinType(e.target.value)}
-                  className="w-full px-4 py-2 rounded-xl border border-gray-200 dark:border-gray-600 bg-white dark:bg-gray-700 text-gray-900 dark:text-white focus:ring-2 focus:ring-blue-500 outline-none transition-all"
-                />
-              </div>
-              <div>
-                <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">Liều lượng (UI)</label>
-                <input
-                  type="number"
-                  value={editDose}
-                  onChange={(e) => setEditDose(e.target.value ? Number(e.target.value) : '')}
-                  className="w-full px-4 py-2 rounded-xl border border-gray-200 dark:border-gray-600 bg-white dark:bg-gray-700 text-gray-900 dark:text-white focus:ring-2 focus:ring-blue-500 outline-none transition-all"
-                />
-              </div>
-              <div>
-                <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">Chú thích</label>
-                <input
-                  type="text"
-                  value={editNote}
-                  onChange={(e) => setEditNote(e.target.value)}
-                  className="w-full px-4 py-2 rounded-xl border border-gray-200 dark:border-gray-600 bg-white dark:bg-gray-700 text-gray-900 dark:text-white focus:ring-2 focus:ring-blue-500 outline-none transition-all"
-                  placeholder="VD: Trước ăn sáng, sau ăn trưa..."
-                />
-              </div>
-              <div className="flex justify-end gap-3 pt-4 mt-6 border-t border-gray-100 dark:border-gray-700">
-                <button
-                  type="button"
-                  onClick={() => setEditingRecord(null)}
-                  className="px-4 py-2 rounded-xl border border-gray-200 dark:border-gray-700 text-gray-700 dark:text-gray-300 hover:bg-gray-50 dark:hover:bg-gray-700 transition-colors font-medium"
-                >
-                  Huỷ
-                </button>
-                <button
-                  type="submit"
-                  className="px-4 py-2 rounded-xl bg-blue-600 text-white hover:bg-blue-700 transition-colors font-medium shadow-sm"
-                >
-                  Lưu
-                </button>
-              </div>
-            </form>
-          </div>
-        </div>
-      )}
-
-      {/* Delete Confirmation Modal */}
-      {deleteConfirm && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/50 backdrop-blur-sm animate-in fade-in duration-200">
-          <div className="bg-white dark:bg-gray-800 rounded-2xl p-6 w-full max-w-sm shadow-xl">
-            <h3 className="text-lg font-bold text-gray-900 dark:text-white mb-2">Xác nhận xoá</h3>
-            <p className="text-gray-600 dark:text-gray-400 mb-6">
-              Bạn có chắc muốn xoá dữ liệu này?
-            </p>
-            <div className="flex justify-end gap-3">
-              <button
-                onClick={() => setDeleteConfirm(null)}
-                className="px-4 py-2 rounded-xl border border-gray-200 dark:border-gray-700 text-gray-700 dark:text-gray-300 hover:bg-gray-50 dark:hover:bg-gray-700 transition-colors font-medium"
-              >
-                Huỷ
-              </button>
-              <button
-                onClick={() => handleDelete(deleteConfirm)}
-                className="px-4 py-2 rounded-xl bg-red-600 text-white hover:bg-red-700 transition-colors font-medium shadow-sm"
-              >
-                Xoá
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
-
-      {/* Table View */}
-      <div className="space-y-8">
-        {sortedDates.length === 0 ? (
-          <div className="text-center py-12 bg-white dark:bg-gray-800 rounded-2xl border border-gray-100 dark:border-gray-700">
-            <Activity className="w-12 h-12 text-gray-300 dark:text-gray-600 mx-auto mb-3" />
-            <p className="text-gray-500 dark:text-gray-400">Chưa có dữ liệu đường huyết</p>
-          </div>
-        ) : (
-          sortedDates.map(date => (
-            <div key={date} className="bg-white dark:bg-gray-800 rounded-2xl shadow-sm border border-gray-100 dark:border-gray-700 overflow-hidden">
-              <div className="bg-gray-50 dark:bg-gray-900/50 px-6 py-4 border-b border-gray-100 dark:border-gray-700">
-                <h2 className="text-lg font-bold text-gray-900 dark:text-white flex items-center">
-                  <CalendarIcon className="w-5 h-5 mr-2 text-blue-500" />
-                  Ngày {format(parseISO(date), 'dd/MM/yyyy')}
-                </h2>
-              </div>
-              {/* Mobile View (Compact Table) */}
-              <div className="block md:hidden p-2">
-                <div className="overflow-hidden rounded-xl border border-gray-200 dark:border-gray-700 bg-white dark:bg-gray-800 shadow-sm">
-                  <table className="w-full text-xs sm:text-sm text-left">
-                    <thead className="bg-gray-50 dark:bg-gray-900/50 text-gray-600 dark:text-gray-300 border-b border-gray-200 dark:border-gray-700">
-                      <tr>
-                        <th className="px-2 py-2.5 font-semibold w-14">Giờ</th>
-                        <th className="px-1 py-2.5 font-semibold text-center">KQ</th>
-                        <th className="px-1 py-2.5 font-semibold text-center">Insulin</th>
-                        <th className="px-1 py-2.5 font-semibold text-center">Liều</th>
-                        <th className="px-2 py-2.5 font-semibold text-right w-[72px]"></th>
-                      </tr>
-                    </thead>
-                      {groupedRecords[date].map((record) => (
-                        <tbody key={record.id} className="border-b border-gray-100 dark:border-gray-700 last:border-0">
-                          <tr className="hover:bg-gray-50 dark:hover:bg-gray-700/50 transition-colors">
-                            <td className="px-2 py-2.5 font-bold text-blue-600 dark:text-blue-400 text-sm">{record.time}</td>
-                            <td className="px-1 py-2.5 text-center font-medium text-gray-900 dark:text-white text-sm">
-                              {record.testResult ? record.testResult : <span className="text-gray-400">-</span>}
-                            </td>
-                            <td className="px-1 py-2.5 text-center font-medium text-gray-900 dark:text-white text-sm">
-                              {record.insulinType ? record.insulinType : <span className="text-gray-400">-</span>}
-                            </td>
-                            <td className="px-1 py-2.5 text-center font-medium text-gray-900 dark:text-white text-sm">
-                              {record.dose ? record.dose : <span className="text-gray-400">-</span>}
-                            </td>
-                            <td className="px-2 py-2.5 text-right">
-                              <div className="flex items-center justify-end gap-1.5">
-                                <button 
-                                  onClick={() => handleEditClick(record)}
-                                  className="p-2 text-blue-600 hover:bg-blue-50 dark:text-blue-400 dark:hover:bg-blue-900/30 rounded-lg transition-colors"
-                                >
-                                  <Edit2 className="w-4 h-4" />
-                                </button>
-                                <button 
-                                  onClick={() => setDeleteConfirm(record.id)}
-                                  className="p-2 text-red-600 hover:bg-red-50 dark:text-red-400 dark:hover:bg-red-900/30 rounded-lg transition-colors"
-                                >
-                                  <Trash2 className="w-4 h-4" />
-                                </button>
-                              </div>
-                            </td>
-                          </tr>
-                          {record.note && (
-                            <tr className="bg-gray-50/50 dark:bg-gray-800/30">
-                              <td colSpan={5} className="px-2 py-2 text-xs text-gray-600 dark:text-gray-400 border-t-0">
-                                <span className="font-medium text-gray-700 dark:text-gray-300">Chú thích:</span> {record.note}
-                              </td>
-                            </tr>
-                          )}
-                        </tbody>
+              {/* Tablet & Desktop full-width table (no horizontal scroll) */}
+              <div className="hidden sm:block">
+                <table className="w-full table-fixed border-collapse">
+                  <thead>
+                    <tr className="bg-[#F7F4FF] dark:bg-slate-950/60 border-b border-[#EAE6F6] dark:border-slate-800">
+                      <th className="w-[82px] md:w-[96px] py-2.5 px-3 md:px-4 text-left text-xs font-bold text-slate-600 dark:text-slate-300">
+                        Ngày
+                      </th>
+                      {BG_SLOTS.map((slot) => (
+                        <th
+                          key={slot.id}
+                          className="py-2.5 px-1.5 md:px-2 text-center text-xs font-mono font-bold text-slate-700 dark:text-slate-200"
+                        >
+                          {slot.shortLabel}
+                        </th>
                       ))}
-                  </table>
-                </div>
-              </div>
-
-              {/* Tablet/PC View (Table) */}
-              <div className="hidden md:block overflow-x-auto">
-                <table className="w-full text-left border-collapse min-w-[600px]">
-                  <thead className="bg-gray-50/50 dark:bg-gray-800/50 border-b border-gray-100 dark:border-gray-700">
-                    <tr>
-                      <th className="px-6 py-3 text-sm font-semibold text-gray-600 dark:text-gray-300 w-24">Giờ</th>
-                      <th className="px-6 py-3 text-sm font-semibold text-gray-600 dark:text-gray-300">Kết quả (mmol/L)</th>
-                      <th className="px-6 py-3 text-sm font-semibold text-gray-600 dark:text-gray-300">Loại Insulin</th>
-                      <th className="px-6 py-3 text-sm font-semibold text-gray-600 dark:text-gray-300">Liều lượng (UI)</th>
-                      <th className="px-6 py-3 text-sm font-semibold text-gray-600 dark:text-gray-300">Chú thích</th>
-                      <th className="px-6 py-3 text-sm font-semibold text-gray-600 dark:text-gray-300 text-right w-24">Thao tác</th>
+                      <th className="py-2.5 px-1.5 md:px-2 text-center text-xs font-bold text-violet-600 dark:text-violet-400">
+                        Mốc khác
+                      </th>
                     </tr>
                   </thead>
-                  <tbody className="divide-y divide-gray-100 dark:divide-gray-700">
-                    {groupedRecords[date].map((record) => (
-                      <tr key={record.id} className="hover:bg-gray-50 dark:hover:bg-gray-700/50 transition-colors">
-                        <td className="px-6 py-3">
-                          <span className="font-bold text-blue-600 dark:text-blue-400">{record.time}</span>
-                        </td>
-                        <td className="px-6 py-3">
-                          <span className="font-medium text-gray-900 dark:text-white">
-                            {record.testResult ? record.testResult : <span className="text-gray-400 italic font-normal">chưa test</span>}
-                          </span>
-                        </td>
-                        <td className="px-6 py-3">
-                          <span className="font-medium text-gray-900 dark:text-white">
-                            {record.insulinType ? record.insulinType : <span className="text-gray-400 italic font-normal">chưa nhập</span>}
-                          </span>
-                        </td>
-                        <td className="px-6 py-3">
-                          <span className="font-medium text-gray-900 dark:text-white">
-                            {record.dose ? record.dose : <span className="text-gray-400 italic font-normal">chưa nhập</span>}
-                          </span>
-                        </td>
-                        <td className="px-6 py-3">
-                          <span className="font-medium text-gray-900 dark:text-white">
-                            {record.note ? record.note : <span className="text-gray-400 italic font-normal">-</span>}
-                          </span>
-                        </td>
-                        <td className="px-6 py-3 text-right">
-                          <div className="flex items-center justify-end gap-1">
-                            <button 
-                              onClick={() => handleEditClick(record)}
-                              className="p-1.5 text-blue-600 hover:bg-blue-50 dark:text-blue-400 dark:hover:bg-blue-900/30 rounded-lg transition-colors"
-                              title="Sửa"
-                            >
-                              <Edit2 className="w-4 h-4" />
-                            </button>
-                            <button 
-                              onClick={() => setDeleteConfirm(record.id)}
-                              className="p-1.5 text-red-600 hover:bg-red-50 dark:text-red-400 dark:hover:bg-red-900/30 rounded-lg transition-colors"
-                              title="Xoá"
-                            >
-                              <Trash2 className="w-4 h-4" />
-                            </button>
+                  <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
+                    {filteredRows.map((row) => (
+                      <tr key={row.date} className="hover:bg-slate-50/40 dark:hover:bg-slate-800/20">
+                        <td className="py-2.5 px-3 md:px-4 align-middle border-r border-slate-100 dark:border-slate-800/80">
+                          <div className="font-mono text-sm font-bold text-slate-900 dark:text-slate-100 tabular-nums">
+                            {row.ddmm}
                           </div>
+                          <div className="text-[11px] text-slate-400 dark:text-slate-500 mt-0.5">
+                            {row.weekdayFull}
+                          </div>
+                        </td>
+
+                        {BG_SLOTS.map((slot) => {
+                          const cellRecs = row.slots[slot.id];
+                          if (cellRecs.length === 0) {
+                            return (
+                              <td
+                                key={slot.id}
+                                className="p-1.5 md:p-2 align-middle text-center border-r border-slate-100 dark:border-slate-800/70"
+                              >
+                                <button
+                                  type="button"
+                                  onClick={() => openAdd(row.date, slot.id)}
+                                  className="w-full min-h-[48px] rounded-xl flex items-center justify-center text-slate-300 dark:text-slate-700 hover:bg-[#F3EEFF]/80 dark:hover:bg-slate-800/50 hover:text-violet-600 dark:hover:text-violet-400 transition-colors"
+                                  aria-label={`Thêm ${row.ddmm} ${slot.timeLabel}`}
+                                >
+                                  <span className="font-mono text-xs">—</span>
+                                </button>
+                              </td>
+                            );
+                          }
+
+                          return (
+                            <td
+                              key={slot.id}
+                              className="p-1.5 md:p-2 align-middle text-center border-r border-slate-100 dark:border-slate-800/70"
+                            >
+                              <div className="space-y-1.5">
+                                {cellRecs.map((rec) => {
+                                  const level = getBGLevel(rec.testResult);
+                                  const cls = getBGLevelClasses(level);
+                                  const insText = formatInsulinCompact(rec);
+                                  const hasVal =
+                                    rec.testResult !== undefined && rec.testResult !== '';
+
+                                  return (
+                                    <button
+                                      key={rec.id}
+                                      type="button"
+                                      onClick={() => openEdit(rec)}
+                                      className="w-full rounded-xl p-1 md:p-1.5 hover:ring-1 hover:ring-violet-500/40 transition-all text-center group"
+                                    >
+                                      <div
+                                        className={`rounded-lg py-1 px-1.5 md:px-2 font-mono text-sm md:text-[15px] font-bold tabular-nums leading-tight ${cls.pillBg} ${cls.text}`}
+                                      >
+                                        {hasVal ? rec.testResult : '—'}
+                                        {hasVal && (
+                                          <span className="hidden md:inline text-[10px] font-sans font-medium opacity-75 ml-0.5">
+                                            mmol/L
+                                          </span>
+                                        )}
+                                      </div>
+                                      <div
+                                        className={`mt-1 text-[10px] md:text-[11px] leading-tight truncate px-0.5 ${
+                                          insText
+                                            ? 'text-slate-700 dark:text-slate-300 font-medium'
+                                            : 'text-slate-400 dark:text-slate-600'
+                                        }`}
+                                      >
+                                        {insText || 'Không dùng'}
+                                      </div>
+                                    </button>
+                                  );
+                                })}
+                              </div>
+                            </td>
+                          );
+                        })}
+
+                        {/* Ad-hoc / Mốc khác column */}
+                        <td className="p-1.5 md:p-2 align-middle text-center">
+                          {row.otherRecords.length === 0 ? (
+                            <button
+                              type="button"
+                              onClick={() => openAdd(row.date, 'other')}
+                              className="w-full min-h-[48px] rounded-xl flex items-center justify-center text-slate-300 dark:text-slate-700 hover:bg-[#F3EEFF]/80 dark:hover:bg-violet-950/30 hover:text-violet-600 dark:hover:text-violet-400 transition-colors"
+                              aria-label={`Thêm ${row.ddmm} mốc khác`}
+                            >
+                              <span className="font-mono text-xs">—</span>
+                            </button>
+                          ) : (
+                            <div className="space-y-1">
+                              {row.otherRecords.map((rec) => {
+                                const level = getBGLevel(rec.testResult);
+                                const cls = getBGLevelClasses(level);
+                                const insText = formatInsulinCompact(rec);
+                                const hasVal =
+                                  rec.testResult !== undefined && rec.testResult !== '';
+
+                                return (
+                                  <button
+                                    key={rec.id}
+                                    type="button"
+                                    onClick={() => openEdit(rec)}
+                                    className="w-full rounded-xl p-1 hover:ring-1 hover:ring-violet-500/40 transition-all text-center"
+                                  >
+                                    <div className="font-mono text-[10px] text-violet-600 dark:text-violet-400 font-semibold tabular-nums leading-none mb-0.5">
+                                      {rec.time || '—'}
+                                    </div>
+                                    <div
+                                      className={`rounded-lg py-0.5 px-1.5 font-mono text-sm font-bold tabular-nums leading-tight ${cls.pillBg} ${cls.text}`}
+                                    >
+                                      {hasVal ? rec.testResult : '—'}
+                                    </div>
+                                    {insText && (
+                                      <div className="mt-0.5 text-[10px] leading-tight truncate text-slate-600 dark:text-slate-300 font-medium">
+                                        {insText}
+                                      </div>
+                                    )}
+                                  </button>
+                                );
+                              })}
+                              <button
+                                type="button"
+                                onClick={() => openAdd(row.date, 'other')}
+                                className="w-full py-0.5 rounded-lg text-[10px] font-semibold text-violet-600 dark:text-violet-400 hover:bg-[#F3EEFF] dark:hover:bg-violet-950/40 transition-colors"
+                              >
+                                + Thêm
+                              </button>
+                            </div>
+                          )}
                         </td>
                       </tr>
                     ))}
@@ -563,9 +567,266 @@ export default function BloodGlucoseDetail({ patient, onBack }: BloodGlucoseDeta
                 </table>
               </div>
             </div>
-          ))
-        )}
+          )}
+        </div>
+
+        {/* Right Column: Trends per Time Slot + Insulin Adjustment History */}
+        <div className="lg:col-span-4 space-y-4">
+          {/* Trend per time slot */}
+          <section className="bg-white dark:bg-[#111325] border border-[#EAE6F6] dark:border-[#242640] rounded-2xl p-4">
+            <h3 className="text-sm font-bold text-slate-900 dark:text-slate-100 mb-3">
+              Xu hướng theo thời điểm
+            </h3>
+            <div className="divide-y divide-[#F1EEF9] dark:divide-slate-800">
+              {slotTrends.map((t) => {
+                const deltaImproved =
+                  t.delta !== null &&
+                  ((t.delta < 0 && (t.first ?? 0) >= 8.5) || (t.delta > 0 && (t.first ?? 0) < 4.4));
+                return (
+                  <div
+                    key={t.id}
+                    className="py-2.5 first:pt-0 last:pb-0 flex items-center justify-between gap-2"
+                  >
+                    <span className="font-mono text-xs font-bold text-slate-700 dark:text-slate-300 w-9 shrink-0">
+                      {t.shortLabel}
+                    </span>
+
+                    <SlotSparkline values={t.values} />
+
+                    <div className="text-right font-mono tabular-nums min-w-[78px] shrink-0">
+                      {t.latest !== null ? (
+                        <>
+                          <div className="text-xs font-semibold text-slate-800 dark:text-slate-200">
+                            {t.first !== null && t.values.length >= 2
+                              ? `${t.first.toFixed(1)} → ${t.latest.toFixed(1)}`
+                              : t.latest.toFixed(1)}
+                          </div>
+                          {t.delta !== null && (
+                            <div
+                              className={`text-[11px] font-semibold ${
+                                t.delta === 0
+                                  ? 'text-slate-400'
+                                  : deltaImproved
+                                    ? 'text-emerald-600 dark:text-emerald-400'
+                                    : t.delta < 0
+                                      ? 'text-emerald-600 dark:text-emerald-400'
+                                      : 'text-amber-600 dark:text-amber-400'
+                              }`}
+                            >
+                              {t.delta > 0 ? `↑ ${t.delta.toFixed(1)}` : t.delta < 0 ? `↓ ${Math.abs(t.delta).toFixed(1)}` : '0.0'}
+                            </div>
+                          )}
+                        </>
+                      ) : (
+                        <span className="text-xs text-slate-300 dark:text-slate-700">—</span>
+                      )}
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          </section>
+
+          {/* Insulin Adjustment History */}
+          <section className="bg-white dark:bg-[#111325] border border-[#EAE6F6] dark:border-[#242640] rounded-2xl p-4">
+            <h3 className="text-sm font-bold text-slate-900 dark:text-slate-100 mb-3">
+              Lịch sử điều chỉnh insulin
+            </h3>
+            {insulinHistory.length === 0 ? (
+              <p className="text-xs text-slate-400 dark:text-slate-500">Chưa có thay đổi liều</p>
+            ) : (
+              <ul className="space-y-2 text-xs text-slate-700 dark:text-slate-300">
+                {insulinHistory.map((item) => (
+                  <li key={item.id} className="flex items-baseline gap-2">
+                    <span className="font-mono font-semibold text-violet-600 dark:text-violet-400 shrink-0 tabular-nums">
+                      {item.ddmm}:
+                    </span>
+                    <span>{item.summary}</span>
+                  </li>
+                ))}
+              </ul>
+            )}
+          </section>
+        </div>
       </div>
+
+      {/* Add/Edit Record Modal */}
+      {showAdd && (
+        <div className="fixed inset-0 z-50 flex items-end sm:items-center justify-center sm:p-4">
+          <div
+            className="fixed inset-0 bg-slate-950/50 backdrop-blur-[2px]"
+            onClick={() => setShowAdd(false)}
+          />
+          <div className="relative z-10 w-full sm:max-w-md max-h-[90dvh] bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-t-3xl sm:rounded-2xl flex flex-col overflow-hidden">
+            <div className="px-4 sm:px-5 py-2.5 sm:py-3.5 border-b border-slate-200 dark:border-slate-800 flex items-center justify-between shrink-0">
+              <h3 className="text-sm sm:text-base font-bold text-slate-900 dark:text-slate-100">
+                {editing ? 'Cập nhật đường huyết' : 'Nhập đường huyết & Insulin'}
+              </h3>
+              <button
+                type="button"
+                onClick={() => setShowAdd(false)}
+                className="p-1 text-slate-400 hover:text-slate-700"
+              >
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+
+            <form onSubmit={handleSave} className="flex-1 min-h-0 flex flex-col overflow-hidden">
+              <div className="p-3.5 sm:p-5 overflow-y-auto space-y-2.5 sm:space-y-3.5 flex-1 min-h-0">
+                <div className="grid grid-cols-2 gap-2.5 sm:gap-3">
+                  <div>
+                    <label className="block text-[11px] sm:text-xs font-medium text-slate-600 dark:text-slate-400 mb-1">
+                      Ngày
+                    </label>
+                    <input
+                      type="date"
+                      required
+                      value={date}
+                      onChange={(e) => setDate(e.target.value)}
+                      className="w-full h-9 sm:h-10 px-2.5 sm:px-3 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 text-xs sm:text-sm font-mono text-slate-900 dark:text-slate-100"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-[11px] sm:text-xs font-medium text-slate-600 dark:text-slate-400 mb-1">
+                      Giờ đo
+                    </label>
+                    <Time24Input
+                      focusRef={timeInputRef}
+                      value={time}
+                      onChange={setTime}
+                      highlighted={isOtherSlot}
+                      ariaLabel="Giờ đo đường huyết (24 giờ)"
+                    />
+                  </div>
+                </div>
+
+                <div className="flex items-center gap-1">
+                  {BG_SLOTS.map((slot) => (
+                    <button
+                      key={slot.id}
+                      type="button"
+                      onClick={() => {
+                        setIsOtherSlot(false);
+                        setTime(slot.id);
+                      }}
+                      className={`flex-1 h-8 rounded-lg text-xs font-mono font-semibold border transition-colors whitespace-nowrap ${
+                        !isOtherSlot && time === slot.id
+                          ? 'bg-violet-600 border-violet-600 text-white dark:bg-violet-500 dark:border-violet-500'
+                          : 'border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300'
+                      }`}
+                    >
+                      {slot.timeLabel}
+                    </button>
+                  ))}
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setIsOtherSlot(true);
+                      if (BG_SLOTS.some((s) => s.id === time)) {
+                        setTime(format(new Date(), 'HH:mm'));
+                      }
+                      window.requestAnimationFrame(() => timeInputRef.current?.focus());
+                    }}
+                    className={`h-8 px-2.5 rounded-lg text-xs font-semibold border transition-colors whitespace-nowrap shrink-0 ${
+                      isOtherSlot
+                        ? 'bg-violet-600 border-violet-600 text-white dark:bg-violet-500 dark:border-violet-500'
+                        : 'border-slate-200 dark:border-slate-700 text-violet-600 dark:text-violet-400 hover:border-violet-400'
+                    }`}
+                  >
+                    Mốc khác
+                  </button>
+                </div>
+
+                <div>
+                  <label className="block text-[11px] sm:text-xs font-medium text-slate-600 dark:text-slate-400 mb-1">
+                    Đường huyết (mmol/L)
+                  </label>
+                  <input
+                    type="number"
+                    step="0.1"
+                    value={testResult}
+                    onChange={(e) => setTestResult(e.target.value)}
+                    placeholder="7.4"
+                    className="w-full h-9 sm:h-10 px-3 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 text-sm font-mono text-slate-900 dark:text-slate-100"
+                  />
+                </div>
+
+                <div className="grid grid-cols-2 gap-2.5 sm:gap-3">
+                  <div>
+                    <label className="block text-[11px] sm:text-xs font-medium text-slate-600 dark:text-slate-400 mb-1">
+                      Loại Insulin
+                    </label>
+                    <AutoExpandField
+                      value={insulinType}
+                      onChange={(e) => setInsulinType(e.target.value)}
+                      placeholder="Actrapid, Lantus..."
+                      className="w-full h-9 sm:h-10 px-2.5 sm:px-3 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 text-sm text-slate-900 dark:text-slate-100"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-[11px] sm:text-xs font-medium text-slate-600 dark:text-slate-400 mb-1">
+                      Liều (U)
+                    </label>
+                    <input
+                      type="number"
+                      step="0.5"
+                      value={dose}
+                      onChange={(e) => setDose(e.target.value)}
+                      placeholder="4"
+                      className="w-full h-9 sm:h-10 px-2.5 sm:px-3 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 text-sm font-mono text-slate-900 dark:text-slate-100"
+                    />
+                  </div>
+                </div>
+
+                <div>
+                  <label className="block text-[11px] sm:text-xs font-medium text-slate-600 dark:text-slate-400 mb-1">
+                    Ghi chú
+                  </label>
+                  <AutoExpandField
+                    allowNewlines
+                    value={note}
+                    onChange={(e) => setNote(e.target.value)}
+                    className="w-full h-9 sm:h-10 px-3 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 text-sm text-slate-900 dark:text-slate-100"
+                  />
+                </div>
+              </div>
+
+              <div className="px-4 sm:px-5 py-2.5 sm:py-3 border-t border-slate-100 dark:border-slate-800 bg-white dark:bg-slate-900 flex items-center justify-between gap-2 shrink-0 pb-safe">
+                {editing ? (
+                  <button
+                    type="button"
+                    onClick={handleDeleteEditing}
+                    disabled={saving}
+                    className="h-9 sm:h-10 px-3 rounded-xl text-xs font-semibold text-red-600 hover:bg-red-50 dark:hover:bg-red-950/40 inline-flex items-center gap-1"
+                  >
+                    <Trash2 className="w-3.5 h-3.5" />
+                    <span>Xóa</span>
+                  </button>
+                ) : (
+                  <div />
+                )}
+
+                <div className="flex items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={() => setShowAdd(false)}
+                    className="h-9 sm:h-10 px-4 rounded-xl text-sm font-medium text-slate-600 dark:text-slate-400"
+                  >
+                    Hủy
+                  </button>
+                  <button
+                    type="submit"
+                    disabled={saving}
+                    className="h-9 sm:h-10 px-5 rounded-xl bg-violet-600 hover:bg-violet-700 dark:bg-violet-500 dark:hover:bg-violet-400 text-white text-sm font-semibold disabled:opacity-50"
+                  >
+                    {saving ? 'Đang lưu...' : 'Lưu'}
+                  </button>
+                </div>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

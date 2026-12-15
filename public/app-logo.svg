@@ -1,0 +1,14 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024" width="1024" height="1024">
+  <rect width="1024" height="1024" fill="#FFFFFF" />
+  <g text-anchor="middle" fill="#147A3E" font-family="'Noto Sans', 'Be Vietnam Pro', 'Manrope', 'Segoe UI', Arial, sans-serif">
+    <text x="506" y="458" font-size="162" font-weight="600" letter-spacing="2">KHOA NỘI</text>
+    <!-- Red heart directly above the letter I in NỘI -->
+    <path
+      d="M 860 334 C 860 334 842 321 842 309 C 842 302.5 847.2 297.5 853.3 297.5 C 856.9 297.5 859.1 299.6 860 301.6 C 860.9 299.6 863.1 297.5 866.7 297.5 C 872.8 297.5 878 302.5 878 309 C 878 321 860 334 860 334 Z"
+      fill="#EE3E42"
+    />
+    <text x="512" y="646" font-size="162" font-weight="600" letter-spacing="2">TỔNG HỢP</text>
+    <text x="512" y="766" font-size="52" font-weight="500" letter-spacing="0.5">BỆNH VIỆN HỮU NGHỊ ĐA KHOA</text>
+    <text x="512" y="828" font-size="52" font-weight="500" letter-spacing="0.5">NGHỆ AN - GIAI ĐOẠN 2</text>
+  </g>
+</svg>

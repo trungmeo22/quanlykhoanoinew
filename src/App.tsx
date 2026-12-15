@@ -1,184 +1,131 @@
-import React, { useState, useEffect } from 'react';
+import React, { useEffect, useState } from 'react';
+import { onAuthStateChanged, signOut } from 'firebase/auth';
+import { auth } from './firebase';
 import { ThemeProvider } from './context/ThemeContext';
+import { ToastProvider } from './context/ToastContext';
+import { ConfirmDeleteProvider } from './context/ConfirmDeleteContext';
 import { SettingsProvider } from './context/SettingsContext';
-import { HolterProvider } from './context/HolterContext';
-import { ProductivityProvider } from './context/ProductivityContext';
-import { ErrorProvider } from './context/ErrorContext';
-import { NavigationProvider, useNavigation } from './context/NavigationContext';
+import { WardDataProvider, useWardData } from './context/WardDataContext';
 import Login from './components/Login';
-import Layout from './components/Layout';
+import AppShell from './components/AppShell';
+import NewPatientsDrawer from './components/NewPatientsDrawer';
+import CommandPalette from './components/CommandPalette';
 import Dashboard from './components/Dashboard';
-import ProductivityDashboard from './components/ProductivityDashboard';
-import ErrorReportDashboard from './components/ErrorReportDashboard';
-import Settings from './components/Settings';
-import ConsultationManagement from './components/ConsultationManagement';
-import HolterHAManagement from './components/HolterHAManagement';
-import HolterECGManagement from './components/HolterECGManagement';
-import BloodGlucoseManagement from './components/BloodGlucoseManagement';
-import DailyVitalSignsManagement from './components/DailyVitalSignsManagement';
+import PresentPatientsManagement from './components/PresentPatientsManagement';
 import NewVitalSignsManagement from './components/NewVitalSignsManagement';
+import CriticalPatientsManagement from './components/CriticalPatientsManagement';
+import DutyReportManagement from './components/DutyReportManagement';
+import DailyVitalSignsManagement from './components/DailyVitalSignsManagement';
+import BloodGlucoseManagement from './components/BloodGlucoseManagement';
+import HolterManagement from './components/HolterManagement';
+import ConsultationManagement from './components/ConsultationManagement';
 import DischargeManagement from './components/DischargeManagement';
 import DelayedTestResultManagement from './components/DelayedTestResultManagement';
-import DutyReportManagement from './components/DutyReportManagement';
-import CriticalPatientsManagement from './components/CriticalPatientsManagement';
-import { auth } from './firebase';
-import { onAuthStateChanged, signOut } from 'firebase/auth';
+import ErrorReportDashboard from './components/ErrorReportDashboard';
+import Settings from './components/Settings';
 
-function AppContent() {
-  const { currentView, setCurrentView, goBack } = useNavigation();
-  const [isAuthenticated, setIsAuthenticated] = useState(false);
-  const [loading, setLoading] = useState(true);
-  const dashboardScrollPos = React.useRef(0);
-  const mainRef = React.useRef<HTMLElement>(null);
-
-  // Track scroll position continuously
-  useEffect(() => {
-    const mainElement = mainRef.current;
-    if (!mainElement) return;
-
-    const handleScroll = () => {
-      if (currentView === 'dashboard') {
-        dashboardScrollPos.current = mainElement.scrollTop;
-      }
-    };
-
-    mainElement.addEventListener('scroll', handleScroll, { passive: true });
-    return () => mainElement.removeEventListener('scroll', handleScroll);
-  }, [currentView]);
-
-  // Apply scroll position when view changes
-  React.useLayoutEffect(() => {
-    const mainElement = mainRef.current;
-    if (!mainElement) return;
-
-    if (currentView === 'dashboard') {
-      // Restore dashboard scroll
-      mainElement.scrollTop = dashboardScrollPos.current;
-
-      // Use a MutationObserver to re-apply scroll position if content loads asynchronously
-      // and expands the scrollHeight after the initial render.
-      const observer = new MutationObserver(() => {
-        // If the scrollHeight is now large enough to accommodate the saved position,
-        // re-apply it and disconnect the observer to avoid fighting user scrolls.
-        if (mainElement.scrollHeight >= dashboardScrollPos.current + mainElement.clientHeight) {
-          mainElement.scrollTop = dashboardScrollPos.current;
-          observer.disconnect();
-        } else {
-          // If it's not large enough yet, just set it to the max possible for now
-          mainElement.scrollTop = dashboardScrollPos.current;
-        }
-      });
-
-      observer.observe(mainElement, {
-        childList: true,
-        subtree: true,
-        characterData: true
-      });
-
-      // Disconnect the observer after a reasonable time (e.g., 500ms)
-      // assuming all initial data fetching completes within this window.
-      const timeoutId = setTimeout(() => {
-        observer.disconnect();
-      }, 500);
-
-      return () => {
-        observer.disconnect();
-        clearTimeout(timeoutId);
-      };
-    } else {
-      // Scroll to top for functional pages
-      mainElement.scrollTop = 0;
-    }
-  }, [currentView]);
-
-  useEffect(() => {
-    const unsubscribe = onAuthStateChanged(auth, (user) => {
-      console.log("Auth State Changed - User:", user ? user.uid : "null");
-      setIsAuthenticated(!!user);
-      setLoading(false);
-    });
-    return () => unsubscribe();
-  }, []);
-
-  if (loading) {
-    return <div className="min-h-screen flex items-center justify-center bg-gray-50 dark:bg-gray-900">
-      <div className="animate-spin rounded-full h-12 w-12 border-b-2 border-blue-600"></div>
-    </div>;
-  }
-
-  if (!isAuthenticated) {
-    return <Login onLogin={() => {}} />;
-  }
-
-  const handleLogout = async () => {
-    try {
-      await signOut(auth);
-    } catch (error) {
-      console.error("Error signing out:", error);
-    }
-  };
+function WorkspaceRouter({ onLogout }: { onLogout: () => void }) {
+  const { currentView } = useWardData();
 
   const renderView = () => {
     switch (currentView) {
       case 'dashboard':
-        return <Dashboard setCurrentView={setCurrentView} />;
+        return <Dashboard />;
+      case 'present_patients':
+        return <PresentPatientsManagement />;
+      case 'new_vitals':
+        return <NewVitalSignsManagement />;
+      case 'critical_patients':
+        return <CriticalPatientsManagement />;
+      case 'duty_report':
+        return <DutyReportManagement />;
+      case 'daily_vitals':
+        return <DailyVitalSignsManagement />;
+      case 'blood_glucose':
+        return <BloodGlucoseManagement />;
+      case 'holter_ha':
+        return <HolterManagement type="HA" />;
+      case 'holter_ecg':
+        return <HolterManagement type="ECG" />;
+      case 'consultation':
+        return <ConsultationManagement />;
+      case 'discharge':
+        return <DischargeManagement />;
+      case 'delayed_test':
+        return <DelayedTestResultManagement />;
       case 'productivity':
-        return <ProductivityDashboard />;
-      case 'errors':
+        return <Dashboard />;
+      case 'error_report':
         return <ErrorReportDashboard />;
       case 'settings':
         return <Settings />;
-      case 'hoichan':
-        return <ConsultationManagement onBack={goBack} />;
-      case 'holter-ha':
-        return <HolterHAManagement onBack={goBack} />;
-      case 'holter-ecg':
-        return <HolterECGManagement onBack={goBack} />;
-      case 'duonghuyet':
-        return <BloodGlucoseManagement onBack={goBack} />;
-      case 'dhst-ngay':
-        return <DailyVitalSignsManagement onBack={goBack} />;
-      case 'dhst-moi':
-        return <NewVitalSignsManagement onBack={goBack} />;
-      case 'ravien':
-        return <DischargeManagement onBack={goBack} />;
-      case 'cls':
-        return <DelayedTestResultManagement onBack={goBack} />;
-      case 'baocaotruc':
-        return <DutyReportManagement onBack={goBack} />;
-      case 'benhnang':
-        return <CriticalPatientsManagement onBack={goBack} />;
       default:
-        return <Dashboard setCurrentView={setCurrentView} />;
+        return <Dashboard />;
     }
   };
 
   return (
-    <Layout 
-      mainRef={mainRef}
-      onLogout={handleLogout} 
-      currentView={currentView}
-      setCurrentView={setCurrentView}
-    >
-      {renderView()}
-    </Layout>
+    <>
+      <AppShell onLogout={onLogout}>{renderView()}</AppShell>
+      <NewPatientsDrawer />
+      <CommandPalette />
+    </>
   );
+}
+
+function AuthenticatedApp() {
+  const [isAuthenticated, setIsAuthenticated] = useState(false);
+  const [checkingAuth, setCheckingAuth] = useState(true);
+
+  useEffect(() => {
+    const unsub = onAuthStateChanged(auth, (user) => {
+      setIsAuthenticated(!!user);
+      setCheckingAuth(false);
+    });
+    return () => unsub();
+  }, []);
+
+  const handleLogout = async () => {
+    try {
+      await signOut(auth);
+      setIsAuthenticated(false);
+    } catch (err) {
+      console.error('Sign out error:', err);
+    }
+  };
+
+  if (checkingAuth) {
+    return (
+      <div className="min-h-screen flex flex-col items-center justify-center gap-3.5 bg-[#FAF9FE] dark:bg-[#0A0B18] text-slate-500 dark:text-slate-400">
+        <img
+          src="/app-logo-512.png"
+          alt="Logo Khoa Nội Tổng Hợp"
+          className="w-24 h-24 rounded-2xl object-contain bg-white border border-emerald-100 dark:border-emerald-900/40 shadow-sm"
+        />
+        <span className="text-sm font-medium">Đang kết nối dữ liệu Khoa Nội...</span>
+      </div>
+    );
+  }
+
+  if (!isAuthenticated) {
+    return <Login onLogin={() => setIsAuthenticated(true)} />;
+  }
+
+  return <WorkspaceRouter onLogout={handleLogout} />;
 }
 
 export default function App() {
   return (
     <ThemeProvider>
-      <SettingsProvider>
-        <HolterProvider>
-          <ProductivityProvider>
-            <ErrorProvider>
-              <NavigationProvider initialView="dashboard">
-                <AppContent />
-              </NavigationProvider>
-            </ErrorProvider>
-          </ProductivityProvider>
-        </HolterProvider>
-      </SettingsProvider>
+      <ToastProvider>
+        <ConfirmDeleteProvider>
+          <SettingsProvider>
+            <WardDataProvider>
+              <AuthenticatedApp />
+            </WardDataProvider>
+          </SettingsProvider>
+        </ConfirmDeleteProvider>
+      </ToastProvider>
     </ThemeProvider>
   );
 }

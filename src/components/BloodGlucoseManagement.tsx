@@ -1,440 +1,671 @@
-import React, { useState, useEffect } from 'react';
-import { ArrowLeft, Plus, Search, User, Edit2, Trash2, ChevronRight, Filter } from 'lucide-react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
+import { collection, deleteDoc, doc, getDocs, query, setDoc, where } from 'firebase/firestore';
+import { format, parseISO } from 'date-fns';
+import { Plus, Search, ChevronRight, Edit2, Trash2, X, ImageDown } from 'lucide-react';
+import { db } from '../firebase';
+import { useWardData } from '../context/WardDataContext';
+import { useToast } from '../context/ToastContext';
+import { useConfirmDelete } from '../context/ConfirmDeleteContext';
+import { BGPatient, BGRecord, PatientPrefill } from '../types';
+import {
+  BG_SLOTS,
+  BGSlotId,
+  formatInsulinCompact,
+  getBGLevel,
+  getBGLevelClasses,
+  mapRecordToSlot,
+} from '../utils/bloodGlucoseHelpers';
+import QuickPatientPicker from './QuickPatientPicker';
+import PatientNameAutocomplete from './PatientNameAutocomplete';
 import BloodGlucoseDetail from './BloodGlucoseDetail';
-import { db, auth } from '../firebase';
-import { collection, onSnapshot, addDoc, deleteDoc, doc, setDoc, query, orderBy, where } from 'firebase/firestore';
-import { format } from 'date-fns';
+import { AutoExpandField } from './AutoExpandField';
+import ImageExportModal from './ImageExportModal';
+import {
+  DailyBloodGlucoseRowInput,
+  GeneratedExportImage,
+  generateDailyBloodGlucosePng,
+} from '../utils/dailyExportImage';
+import { createDraftDocId, useSubmitLock } from '../hooks/useSubmitGuard';
 
-export interface BGPatient {
-  id: string;
-  name: string;
-  room: string;
-  doctor: string;
-  createdAt?: string;
-}
+export default function BloodGlucoseManagement() {
+  const { bgPatients, bgRecordsToday, prefillPatient, clearPrefill } = useWardData();
+  const { showToast } = useToast();
+  const { confirmDelete } = useConfirmDelete();
 
-interface BGRecord {
-  patientId: string;
-  time: string;
-  date: string;
-  testResult?: number | '';
-  insulinType?: string;
-  dose?: number | '';
-  note?: string;
-}
-
-interface BloodGlucoseManagementProps {
-  onBack: () => void;
-}
-
-export default function BloodGlucoseManagement({ onBack }: BloodGlucoseManagementProps) {
-  const [patients, setPatients] = useState<BGPatient[]>([]);
-  const [searchTerm, setSearchTerm] = useState('');
-  const [showAddForm, setShowAddForm] = useState(false);
-  const [editingPatient, setEditingPatient] = useState<BGPatient | null>(null);
   const [selectedPatient, setSelectedPatient] = useState<BGPatient | null>(null);
-  const [deleteConfirm, setDeleteConfirm] = useState<string | null>(null);
-  const [timeFilter, setTimeFilter] = useState<string>('all');
-  const [recordsToday, setRecordsToday] = useState<BGRecord[]>([]);
+  const [search, setSearch] = useState('');
+  const [slotFilter, setSlotFilter] = useState<string>('ALL');
+  const [showModal, setShowModal] = useState(false);
+  const [editing, setEditing] = useState<BGPatient | null>(null);
+  const [saving, setSaving] = useState(false);
+  const { runWithLock } = useSubmitLock();
+  const draftIdRef = useRef<string>('');
 
-  // Form states
   const [name, setName] = useState('');
   const [room, setRoom] = useState('');
   const [doctor, setDoctor] = useState('');
 
-  useEffect(() => {
-    if (!auth.currentUser) return;
-    const q = query(collection(db, 'bg_patients'), orderBy('createdAt', 'desc'));
-    const unsubscribe = onSnapshot(q, (snapshot) => {
-      setPatients(snapshot.docs.map(doc => ({ ...doc.data(), id: doc.id } as BGPatient)));
-    }, (error) => {
-      console.error("Error fetching bg_patients:", error);
-    });
+  const [showExportModal, setShowExportModal] = useState(false);
+  const [exportDate, setExportDate] = useState(format(new Date(), 'yyyy-MM-dd'));
+  const [exportOnlyMeasured, setExportOnlyMeasured] = useState(true);
+  const [exportRemoteRecords, setExportRemoteRecords] = useState<BGRecord[]>([]);
+  const [exportFetching, setExportFetching] = useState(false);
+  const [exportImage, setExportImage] = useState<GeneratedExportImage | null>(null);
+  const [exportGenerating, setExportGenerating] = useState(false);
 
-    return () => unsubscribe();
-  }, []);
-
-  useEffect(() => {
-    if (!auth.currentUser) return;
-    const today = format(new Date(), 'yyyy-MM-dd');
-    const q = query(collection(db, 'bg_records'), where('date', '==', today));
-    const unsubscribe = onSnapshot(q, (snapshot) => {
-      setRecordsToday(snapshot.docs.map(doc => doc.data() as BGRecord));
-    }, (error) => {
-      console.error("Error fetching bg_records:", error);
-    });
-
-    return () => unsubscribe();
-  }, []);
-
-  const filteredPatients = patients.filter(p => {
-    const matchesSearch = p.name.toLowerCase().includes(searchTerm.toLowerCase()) ||
-      p.room.toLowerCase().includes(searchTerm.toLowerCase()) ||
-      p.doctor.toLowerCase().includes(searchTerm.toLowerCase());
-      
-    if (!matchesSearch) return false;
-    
-    if (timeFilter === 'all') return true;
-    
-    const patientRecords = recordsToday.filter(r => r.patientId === p.id);
-    
-    if (timeFilter === 'other') {
-      return patientRecords.some(r => !['06:00', '11:00', '17:00', '21:00'].includes(r.time));
-    }
-    
-    return patientRecords.some(r => r.time === timeFilter);
-  });
-
-  const getPatientRecordsForFilter = (patientId: string) => {
-    const patientRecords = recordsToday.filter(r => r.patientId === patientId);
-    if (timeFilter === 'all') return [];
-    if (timeFilter === 'other') {
-      return patientRecords.filter(r => !['06:00', '11:00', '17:00', '21:00'].includes(r.time));
-    }
-    return patientRecords.filter(r => r.time === timeFilter);
+  const applyPrefill = (p: PatientPrefill) => {
+    setName(p.patientName || '');
+    setRoom(p.room || '');
+    setDoctor(p.doctor || '');
   };
 
-  const handleSave = async (e: React.FormEvent) => {
-    e.preventDefault();
-    try {
-      if (editingPatient) {
-        const updatedPatient = { ...editingPatient, name, room, doctor };
-        await setDoc(doc(db, 'bg_patients', editingPatient.id), updatedPatient);
+  useEffect(() => {
+    if (prefillPatient) {
+      setEditing(null);
+      draftIdRef.current = createDraftDocId('bg_patients');
+      setName(prefillPatient.patientName || '');
+      setRoom(prefillPatient.room || '');
+      setDoctor(prefillPatient.doctor || '');
+      setShowModal(true);
+      clearPrefill();
+    }
+  }, [prefillPatient, clearPrefill]);
+
+  const { recordsByPatientSlot, otherByPatient } = useMemo(() => {
+    const map: Record<string, Partial<Record<BGSlotId, BGRecord>>> = {};
+    const otherMap: Record<string, BGRecord[]> = {};
+    bgRecordsToday.forEach((r) => {
+      const slot = mapRecordToSlot(r);
+      if (slot === 'other') {
+        if (!otherMap[r.patientId]) otherMap[r.patientId] = [];
+        otherMap[r.patientId].push(r);
       } else {
-        const newPatient: BGPatient = {
-          id: Date.now().toString(),
-          name,
-          room,
-          doctor,
-          createdAt: new Date().toISOString()
-        };
-        await addDoc(collection(db, 'bg_patients'), newPatient);
+        if (!map[r.patientId]) map[r.patientId] = {};
+        map[r.patientId][slot] = r;
       }
-      resetForm();
-    } catch (error) {
-      console.error("Error saving patient:", error);
+    });
+    Object.values(otherMap).forEach((arr) =>
+      arr.sort((a, b) => (a.time || '').localeCompare(b.time || ''))
+    );
+    return { recordsByPatientSlot: map, otherByPatient: otherMap };
+  }, [bgRecordsToday]);
+
+  const filtered = useMemo(() => {
+    const q = search.trim().toLowerCase();
+    return bgPatients.filter((p) => {
+      if (q) {
+        const hit =
+          p.name?.toLowerCase().includes(q) ||
+          p.room?.toLowerCase().includes(q) ||
+          p.doctor?.toLowerCase().includes(q);
+        if (!hit) return false;
+      }
+      if (slotFilter === 'other') {
+        return Boolean(otherByPatient[p.id] && otherByPatient[p.id].length > 0);
+      }
+      if (slotFilter !== 'ALL') {
+        const slotMap = recordsByPatientSlot[p.id];
+        return Boolean(slotMap && slotMap[slotFilter as BGSlotId]);
+      }
+      return true;
+    });
+  }, [bgPatients, recordsByPatientSlot, otherByPatient, search, slotFilter]);
+
+  const todayStr = format(new Date(), 'yyyy-MM-dd');
+
+  useEffect(() => {
+    if (!showExportModal) return;
+    if (exportDate === todayStr) {
+      setExportFetching(false);
+      return;
     }
-  };
+    let cancelled = false;
+    setExportFetching(true);
+    getDocs(query(collection(db, 'bg_records'), where('date', '==', exportDate)))
+      .then((snap) => {
+        if (!cancelled) {
+          const list = snap.docs.map((d) => ({ id: d.id, ...(d.data() as any) } as BGRecord));
+          setExportRemoteRecords(list);
+          setExportFetching(false);
+        }
+      })
+      .catch((err) => {
+        console.error('Fetch BG records for export error:', err);
+        if (!cancelled) {
+          setExportRemoteRecords([]);
+          setExportFetching(false);
+          showToast('Không thể tải kết quả đường huyết ngày đã chọn.', 'error');
+        }
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [showExportModal, exportDate, todayStr, showToast]);
 
-  const handleEdit = (patient: BGPatient, e: React.MouseEvent) => {
-    e.stopPropagation();
-    setEditingPatient(patient);
-    setName(patient.name);
-    setRoom(patient.room);
-    setDoctor(patient.doctor);
-    setShowAddForm(true);
-  };
+  const exportSourceRecords = exportDate === todayStr ? bgRecordsToday : exportRemoteRecords;
 
-  const handleDelete = async (id: string) => {
-    try {
-      await deleteDoc(doc(db, 'bg_patients', id));
-      setDeleteConfirm(null);
-    } catch (error) {
-      console.error("Error deleting patient:", error);
-    }
-  };
+  const exportPrepared = useMemo(() => {
+    const slotMap: Record<string, Partial<Record<BGSlotId, BGRecord>>> = {};
+    const otherMap: Record<string, BGRecord[]> = {};
+    exportSourceRecords.forEach((r) => {
+      const slot = mapRecordToSlot(r);
+      if (slot === 'other') {
+        if (!otherMap[r.patientId]) otherMap[r.patientId] = [];
+        otherMap[r.patientId].push(r);
+      } else {
+        if (!slotMap[r.patientId]) slotMap[r.patientId] = {};
+        slotMap[r.patientId][slot] = r;
+      }
+    });
+    Object.values(otherMap).forEach((arr) =>
+      arr.sort((a, b) => (a.time || '').localeCompare(b.time || ''))
+    );
 
-  const resetForm = () => {
-    setName('');
-    setRoom('');
-    setDoctor('');
-    setShowAddForm(false);
-    setEditingPatient(null);
+    const allRows: DailyBloodGlucoseRowInput[] = bgPatients.map((patient) => ({
+      patient,
+      slots: slotMap[patient.id] || {},
+      otherRecords: otherMap[patient.id] || [],
+    }));
+
+    const rows = exportOnlyMeasured
+      ? allRows.filter(
+          (row) => Object.keys(row.slots).length > 0 || row.otherRecords.length > 0
+        )
+      : allRows;
+
+    const totalMeasurements = rows.reduce(
+      (sum, row) => sum + Object.keys(row.slots).length + row.otherRecords.length,
+      0
+    );
+
+    return { rows, totalMeasurements };
+  }, [bgPatients, exportSourceRecords, exportOnlyMeasured]);
+
+  useEffect(() => {
+    if (!showExportModal || exportFetching) return;
+    let cancelled = false;
+    setExportGenerating(true);
+    generateDailyBloodGlucosePng({
+      date: exportDate,
+      rows: exportPrepared.rows,
+      totalMeasurements: exportPrepared.totalMeasurements,
+    })
+      .then((res) => {
+        if (!cancelled) {
+          setExportImage(res);
+          setExportGenerating(false);
+        }
+      })
+      .catch((err) => {
+        console.error('Export daily BG PNG error:', err);
+        if (!cancelled) {
+          setExportImage(null);
+          setExportGenerating(false);
+        }
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [showExportModal, exportFetching, exportDate, exportPrepared]);
+
+  const exportDisplayDate = useMemo(() => {
+    const parsed = parseISO(exportDate);
+    return !isNaN(parsed.getTime()) ? format(parsed, 'dd/MM/yyyy') : exportDate;
+  }, [exportDate]);
+
+  const openExportModal = () => {
+    setExportDate(format(new Date(), 'yyyy-MM-dd'));
+    setShowExportModal(true);
   };
 
   if (selectedPatient) {
     return (
-      <BloodGlucoseDetail 
-        patient={selectedPatient} 
-        onBack={() => setSelectedPatient(null)} 
+      <BloodGlucoseDetail
+        patient={selectedPatient}
+        onBack={() => setSelectedPatient(null)}
       />
     );
   }
 
+  const openAdd = () => {
+    setEditing(null);
+    draftIdRef.current = createDraftDocId('bg_patients');
+    setName('');
+    setRoom('');
+    setDoctor('');
+    setShowModal(true);
+  };
+
+  const openEdit = (p: BGPatient, e: React.MouseEvent) => {
+    e.stopPropagation();
+    setEditing(p);
+    draftIdRef.current = p.id;
+    setName(p.name || '');
+    setRoom(p.room || '');
+    setDoctor(p.doctor || '');
+    setShowModal(true);
+  };
+
+  const handleSave = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!name.trim()) return;
+    await runWithLock(async () => {
+      setSaving(true);
+      try {
+        const payload = {
+          name: name.trim(),
+          room: room.trim(),
+          doctor: doctor.trim(),
+          createdAt: editing?.createdAt || new Date().toISOString(),
+        };
+        const targetId = editing?.id || draftIdRef.current || createDraftDocId('bg_patients');
+        draftIdRef.current = targetId;
+        await setDoc(doc(db, 'bg_patients', targetId), payload, { merge: true });
+        showToast(
+          editing
+            ? 'Đã cập nhật thông tin bệnh nhân.'
+            : 'Đã thêm bệnh nhân vào danh sách theo dõi đường huyết.'
+        );
+        setShowModal(false);
+      } catch (err) {
+        console.error(err);
+        showToast('Không thể lưu bệnh nhân.', 'error');
+      } finally {
+        setSaving(false);
+      }
+    });
+  };
+
+  const handleDelete = (p: BGPatient, e: React.MouseEvent) => {
+    e.stopPropagation();
+    confirmDelete({
+      title: 'Xóa bệnh nhân đường huyết?',
+      description: `Hồ sơ theo dõi đường huyết của “${p.name}” sẽ bị xóa vĩnh viễn. Thao tác này không thể hoàn tác.`,
+      onConfirm: async () => {
+        try {
+          await deleteDoc(doc(db, 'bg_patients', p.id));
+          showToast('Đã xóa bệnh nhân khỏi danh sách đường huyết.');
+        } catch (err) {
+          console.error(err);
+          showToast('Không thể xóa bệnh nhân.', 'error');
+        }
+      },
+    });
+  };
+
   return (
-    <div className="space-y-6 animate-in fade-in duration-500">
-      <div className="flex items-center justify-between">
-        <div className="flex items-center space-x-4">
-          <button 
-            onClick={onBack}
-            className="p-2 hover:bg-gray-100 dark:hover:bg-gray-800 rounded-full transition-colors"
-          >
-            <ArrowLeft className="w-6 h-6 text-gray-600 dark:text-gray-300" />
-          </button>
-          <h1 className="text-2xl font-bold text-gray-900 dark:text-white -ml-[14px] pl-0">Báo đường huyết</h1>
-        </div>
-        <button
-          onClick={() => setShowAddForm(true)}
-          className="flex items-center px-4 py-2 bg-blue-600 text-white rounded-xl hover:bg-blue-700 transition-colors shadow-sm"
-        >
-          <Plus className="w-5 h-5 mr-2" />
-          <span className="hidden sm:inline">Add Patient</span>
-          <span className="sm:hidden">Add</span>
-        </button>
-      </div>
-
-      {showAddForm && (
-        <div className="bg-white dark:bg-gray-800 p-6 rounded-2xl shadow-sm border border-gray-100 dark:border-gray-700">
-          <h2 className="text-lg font-bold text-gray-900 dark:text-white mb-4">
-            {editingPatient ? 'Sửa thông tin bệnh nhân' : 'Thêm bệnh nhân mới'}
-          </h2>
-          <form onSubmit={handleSave} className="space-y-4">
-            <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-              <div>
-                <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">Tên bệnh nhân</label>
-                <input
-                  type="text"
-                  required
-                  value={name}
-                  onChange={(e) => setName(e.target.value)}
-                  className="w-full px-4 py-2 rounded-xl border border-gray-200 dark:border-gray-600 bg-white dark:bg-gray-700 text-gray-900 dark:text-white focus:ring-2 focus:ring-blue-500 outline-none transition-all"
-                  placeholder="Nhập tên bệnh nhân"
-                />
-              </div>
-              <div>
-                <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">Phòng</label>
-                <input
-                  type="text"
-                  required
-                  value={room}
-                  onChange={(e) => setRoom(e.target.value)}
-                  className="w-full px-4 py-2 rounded-xl border border-gray-200 dark:border-gray-600 bg-white dark:bg-gray-700 text-gray-900 dark:text-white focus:ring-2 focus:ring-blue-500 outline-none transition-all"
-                  placeholder="Nhập phòng"
-                />
-              </div>
-              <div>
-                <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">Bác sĩ điều trị</label>
-                <input
-                  type="text"
-                  required
-                  value={doctor}
-                  onChange={(e) => setDoctor(e.target.value)}
-                  className="w-full px-4 py-2 rounded-xl border border-gray-200 dark:border-gray-600 bg-white dark:bg-gray-700 text-gray-900 dark:text-white focus:ring-2 focus:ring-blue-500 outline-none transition-all"
-                  placeholder="Nhập tên bác sĩ"
-                />
-              </div>
-            </div>
-            <div className="flex justify-end gap-3 pt-4">
-              <button
-                type="button"
-                onClick={resetForm}
-                className="px-6 py-2 rounded-xl border border-gray-200 dark:border-gray-600 text-gray-700 dark:text-gray-300 hover:bg-gray-50 dark:hover:bg-gray-700 transition-colors font-medium"
-              >
-                Cancel
-              </button>
-              <button
-                type="submit"
-                className="px-6 py-2 rounded-xl bg-blue-600 text-white hover:bg-blue-700 transition-colors font-medium shadow-sm"
-              >
-                Save
-              </button>
-            </div>
-          </form>
-        </div>
-      )}
-
-      <div className="space-y-4">
-        <div className="relative">
-          <Search className="absolute left-4 top-1/2 -translate-y-1/2 w-5 h-5 text-gray-400" />
-          <input
-            type="text"
-            placeholder="Tìm kiếm bệnh nhân, phòng, bác sĩ..."
-            value={searchTerm}
-            onChange={(e) => setSearchTerm(e.target.value)}
-            className="w-full pl-12 pr-4 py-[5px] rounded-2xl border border-gray-200 dark:border-gray-700 bg-white dark:bg-gray-800 text-gray-900 dark:text-white focus:ring-2 focus:ring-blue-500 outline-none transition-all shadow-sm"
-          />
-        </div>
+    <div className="space-y-4">
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <h2 className="text-lg sm:text-xl font-bold text-slate-900 dark:text-slate-100 tabular-nums">
+          Đường huyết & Insulin ({bgPatients.length})
+        </h2>
 
         <div className="flex flex-wrap items-center gap-2">
-          <Filter className="w-4 h-4 text-gray-500 dark:text-gray-400 mr-1" />
-          <span className="text-sm font-medium text-gray-700 dark:text-gray-300 mr-2">Lọc theo giờ:</span>
-          {[
-            { id: 'all', label: 'Tất cả' },
-            { id: '06:00', label: '6 giờ' },
-            { id: '11:00', label: '11 giờ' },
-            { id: '17:00', label: '17 giờ' },
-            { id: '21:00', label: '21 giờ' },
-            { id: 'other', label: 'Khác' }
-          ].map(filter => (
-            <button
-              key={filter.id}
-              onClick={() => setTimeFilter(filter.id)}
-              className={`px-3 py-1.5 rounded-lg text-sm font-medium transition-colors ${
-                timeFilter === filter.id
-                  ? 'bg-blue-100 text-blue-700 dark:bg-blue-900/50 dark:text-blue-400 border border-blue-200 dark:border-blue-800'
-                  : 'bg-white dark:bg-gray-800 text-gray-600 dark:text-gray-400 border border-gray-200 dark:border-gray-700 hover:bg-gray-50 dark:hover:bg-gray-700'
-              }`}
-            >
-              {filter.label}
-            </button>
-          ))}
+          <button
+            type="button"
+            onClick={openExportModal}
+            className="min-h-[40px] px-3.5 rounded-xl border border-[#DFD8FA] dark:border-violet-800 bg-[#F4F1FF] dark:bg-violet-950/40 hover:bg-[#EAE3FF] dark:hover:bg-violet-950/60 text-violet-700 dark:text-violet-300 text-xs sm:text-sm font-semibold inline-flex items-center gap-1.5 whitespace-nowrap transition-colors"
+          >
+            <ImageDown className="w-4 h-4" />
+            <span>Xuất ảnh trong ngày</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={openAdd}
+            className="min-h-[40px] px-4 rounded-xl bg-violet-600 hover:bg-violet-700 dark:bg-violet-500 dark:hover:bg-violet-400 text-white text-xs sm:text-sm font-semibold inline-flex items-center gap-1.5 whitespace-nowrap"
+          >
+            <Plus className="w-4 h-4" />
+            <span>Thêm bệnh nhân</span>
+          </button>
         </div>
       </div>
 
-      {filteredPatients.length === 0 ? (
-        <div className="text-center py-12 bg-white dark:bg-gray-800 rounded-2xl border border-gray-100 dark:border-gray-700">
-          <User className="w-12 h-12 text-gray-300 dark:text-gray-600 mx-auto mb-3" />
-          <p className="text-gray-500 dark:text-gray-400">Không tìm thấy bệnh nhân nào</p>
+      {/* Filter Bar */}
+      <div className="bg-white dark:bg-[#111325] border border-[#EAE6F6] dark:border-[#242640] rounded-2xl p-3 flex flex-col sm:flex-row items-stretch sm:items-center gap-3">
+        <div className="relative flex-1">
+          <Search className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+          <input
+            type="text"
+            value={search}
+            onChange={(e) => setSearch(e.target.value)}
+            placeholder="Tìm tên bệnh nhân, số phòng, bác sĩ..."
+            className="w-full h-10 pl-10 pr-4 rounded-xl border border-[#E5E0F5] dark:border-slate-700 bg-[#FAF8FF] dark:bg-slate-950 text-sm text-slate-900 dark:text-slate-100 focus:outline-none focus:border-violet-500"
+          />
+        </div>
+        <div className="flex items-center gap-1 p-1 rounded-xl bg-[#EFEAFA] dark:bg-slate-800 overflow-x-auto no-scrollbar">
+          <button
+            type="button"
+            onClick={() => setSlotFilter('ALL')}
+            className={`px-2.5 py-1.5 rounded-lg text-xs font-medium whitespace-nowrap ${
+              slotFilter === 'ALL'
+                ? 'bg-white dark:bg-slate-900 text-violet-700 dark:text-violet-300 shadow-xs font-semibold'
+                : 'text-slate-600 dark:text-slate-400'
+            }`}
+          >
+            Tất cả
+          </button>
+          {BG_SLOTS.map((s) => (
+            <button
+              key={s.id}
+              type="button"
+              onClick={() => setSlotFilter(s.id)}
+              className={`px-2.5 py-1.5 rounded-lg text-xs font-mono font-medium whitespace-nowrap ${
+                slotFilter === s.id
+                  ? 'bg-white dark:bg-slate-900 text-violet-700 dark:text-violet-300 shadow-xs font-semibold'
+                  : 'text-slate-600 dark:text-slate-400'
+              }`}
+            >
+              {s.timeLabel}
+            </button>
+          ))}
+          <button
+            type="button"
+            onClick={() => setSlotFilter('other')}
+            className={`px-2.5 py-1.5 rounded-lg text-xs font-medium whitespace-nowrap ${
+              slotFilter === 'other'
+                ? 'bg-white dark:bg-slate-900 text-violet-700 dark:text-violet-300 shadow-xs font-semibold'
+                : 'text-slate-600 dark:text-slate-400'
+            }`}
+          >
+            Mốc khác
+          </button>
+        </div>
+      </div>
+
+      {/* Patient Multi-Slot Matrix */}
+      {filtered.length === 0 ? (
+        <div className="bg-white dark:bg-[#111325] border border-[#EAE6F6] dark:border-[#242640] rounded-2xl p-10 text-center">
+          <p className="text-sm text-slate-500 dark:text-slate-400">Chưa có dữ liệu</p>
         </div>
       ) : (
-        <>
-          {/* Desktop Table */}
-          <div className="hidden md:block bg-white dark:bg-gray-800 rounded-2xl shadow-sm border border-gray-100 dark:border-gray-700 overflow-hidden">
-            <table className="w-full text-left border-collapse">
-              <thead className="bg-gray-50 dark:bg-gray-900/50">
-                <tr>
-                  <th className="px-3 py-2.5 text-sm font-semibold text-gray-600 dark:text-gray-300">Tên bệnh nhân</th>
-                  <th className="px-3 py-2.5 text-sm font-semibold text-gray-600 dark:text-gray-300">Phòng</th>
-                  <th className="px-3 py-2.5 text-sm font-semibold text-gray-600 dark:text-gray-300">Bác sĩ điều trị</th>
-                  {timeFilter !== 'all' && (
-                    <>
-                      <th className="px-3 py-2.5 text-sm font-semibold text-gray-600 dark:text-gray-300">Giờ</th>
-                      <th className="px-3 py-2.5 text-sm font-semibold text-gray-600 dark:text-gray-300">Đường huyết</th>
-                      <th className="px-3 py-2.5 text-sm font-semibold text-gray-600 dark:text-gray-300">Insulin</th>
-                      <th className="px-3 py-2.5 text-sm font-semibold text-gray-600 dark:text-gray-300">Liều (UI)</th>
-                      <th className="px-3 py-2.5 text-sm font-semibold text-gray-600 dark:text-gray-300">Ghi chú</th>
-                    </>
-                  )}
-                  <th className="px-3 py-2.5 text-sm font-semibold text-gray-600 dark:text-gray-300 text-right">Thao tác</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-gray-100 dark:divide-gray-700">
-                {filteredPatients.map(patient => {
-                  const records = getPatientRecordsForFilter(patient.id);
-                  const record = records[0]; // Display the first matching record
-                  return (
-                  <tr 
-                    key={patient.id} 
-                    onClick={() => setSelectedPatient(patient)}
-                    className="hover:bg-gray-50 dark:hover:bg-gray-700/50 transition-colors cursor-pointer group"
-                  >
-                    <td className="px-3 py-2.5">
-                      <div className="font-medium text-gray-900 dark:text-white text-sm group-hover:text-blue-600 dark:group-hover:text-blue-400 transition-colors">
-                        {patient.name}
-                      </div>
-                    </td>
-                    <td className="px-3 py-2.5 text-sm text-gray-700 dark:text-gray-300">{patient.room}</td>
-                    <td className="px-3 py-2.5 text-sm text-gray-700 dark:text-gray-300">{patient.doctor}</td>
-                    {timeFilter !== 'all' && (
-                      <>
-                        <td className="px-3 py-2.5 text-sm text-gray-700 dark:text-gray-300">{record?.time || '-'}</td>
-                        <td className="px-3 py-2.5 text-sm text-gray-900 dark:text-white font-bold">{record?.testResult || '-'}</td>
-                        <td className="px-3 py-2.5 text-sm text-gray-700 dark:text-gray-300">{record?.insulinType || '-'}</td>
-                        <td className="px-3 py-2.5 text-sm text-gray-700 dark:text-gray-300">{record?.dose || '-'}</td>
-                        <td className="px-3 py-2.5 text-sm text-gray-700 dark:text-gray-300 max-w-[150px] truncate" title={record?.note}>{record?.note || '-'}</td>
-                      </>
-                    )}
-                    <td className="px-3 py-2.5 text-right">
-                      <div className="flex items-center justify-end gap-1">
-                        <button 
-                          onClick={(e) => handleEdit(patient, e)}
-                          className="p-1.5 text-blue-600 hover:bg-blue-50 dark:text-blue-400 dark:hover:bg-blue-900/30 rounded-lg transition-colors"
-                          title="Sửa"
-                        >
-                          <Edit2 className="w-4 h-4" />
-                        </button>
-                        <button 
-                          onClick={(e) => {
-                            e.stopPropagation();
-                            setDeleteConfirm(patient.id);
-                          }}
-                          className="p-1.5 text-red-600 hover:bg-red-50 dark:text-red-400 dark:hover:bg-red-900/30 rounded-lg transition-colors"
-                          title="Xoá"
-                        >
-                          <Trash2 className="w-4 h-4" />
-                        </button>
-                        <ChevronRight className="w-4 h-4 text-gray-400 group-hover:text-blue-500 transition-colors ml-1" />
-                      </div>
-                    </td>
-                  </tr>
-                )})}
-              </tbody>
-            </table>
+        <div className="bg-white dark:bg-[#111325] border border-[#EAE6F6] dark:border-[#242640] rounded-2xl overflow-hidden">
+          {/* Desktop Table Header */}
+          <div className="hidden lg:grid lg:grid-cols-12 items-center px-5 py-2.5 bg-[#F7F4FF] dark:bg-slate-950/60 border-b border-[#EAE6F6] dark:border-slate-800 text-xs font-bold text-slate-600 dark:text-slate-300">
+            <div className="col-span-3">Bệnh nhân</div>
+            <div className="col-span-7 grid grid-cols-4 text-center font-mono">
+              {BG_SLOTS.map((s) => (
+                <div key={s.id}>{s.shortLabel}</div>
+              ))}
+            </div>
+            <div className="col-span-2 text-right">Thao tác</div>
           </div>
 
-          {/* Mobile Cards */}
-          <div className="md:hidden space-y-3">
-            {filteredPatients.map(patient => {
-              const records = getPatientRecordsForFilter(patient.id);
-              const record = records[0];
+          <div className="divide-y divide-[#F1EEF9] dark:divide-slate-800">
+            {filtered.map((p) => {
+              const todayMap = recordsByPatientSlot[p.id] || {};
+              const todayOther = otherByPatient[p.id] || [];
+              const actionButtons = (
+                <>
+                  <button
+                    type="button"
+                    onClick={(e) => openEdit(p, e)}
+                    className="h-7 w-7 sm:h-8 sm:w-8 rounded-lg border border-slate-200 dark:border-slate-700 text-slate-500 hover:text-slate-900 dark:hover:text-white inline-flex items-center justify-center shrink-0"
+                    aria-label="Sửa"
+                  >
+                    <Edit2 className="w-3.5 h-3.5" />
+                  </button>
+                  <button
+                    type="button"
+                    onClick={(e) => handleDelete(p, e)}
+                    className="h-7 w-7 sm:h-8 sm:w-8 rounded-lg border border-slate-200 dark:border-slate-700 text-slate-400 hover:text-red-600 inline-flex items-center justify-center shrink-0"
+                    aria-label="Xóa"
+                  >
+                    <Trash2 className="w-3.5 h-3.5" />
+                  </button>
+                </>
+              );
+
               return (
-              <div 
-                key={patient.id} 
-                onClick={() => setSelectedPatient(patient)}
-                className="bg-white dark:bg-gray-800 px-4 rounded-2xl shadow-sm border border-gray-100 dark:border-gray-700 active:scale-[0.98] transition-transform cursor-pointer py-[5px] -mt-[10px]"
-              >
-                <div className="flex justify-between items-start mb-3">
-                  <div>
-                    <div className="font-bold text-gray-900 dark:text-white text-lg mb-1">{patient.name}</div>
-                    <div className="flex items-center gap-2 text-sm text-gray-600 dark:text-gray-400">
-                      <span className="bg-gray-100 dark:bg-gray-700 px-2 py-1 rounded-md">{patient.room}</span>
-                      <span>•</span>
-                      <span>{patient.doctor}</span>
+                <div
+                  key={p.id}
+                  onClick={() => setSelectedPatient(p)}
+                  className="px-3.5 sm:px-5 py-3 grid grid-cols-1 lg:grid-cols-12 lg:items-center gap-2.5 lg:gap-3 cursor-pointer hover:bg-[#FAF8FF] dark:hover:bg-slate-800/30 transition-colors"
+                >
+                  {/* Patient Info + Inline Mobile Actions */}
+                  <div className="lg:col-span-3 min-w-0 flex items-center justify-between gap-2">
+                    <div className="min-w-0 flex-1">
+                      <div className="text-sm font-bold text-slate-900 dark:text-slate-100 truncate">
+                        {p.name}
+                      </div>
+                      <div className="text-xs text-slate-500 dark:text-slate-400 tabular-nums mt-0.5 truncate">
+                        Phòng {p.room || '—'} · BS {p.doctor || '—'}
+                      </div>
+                    </div>
+                    <div className="flex lg:hidden items-center gap-1.5 shrink-0">
+                      {actionButtons}
+                      <ChevronRight className="w-4 h-4 text-slate-400 ml-0.5 shrink-0" />
                     </div>
                   </div>
-                  <ChevronRight className="w-5 h-5 text-gray-400 py-0 ml-0 my-[15px]" />
-                </div>
-                
-                {timeFilter !== 'all' && record && (
-                  <div className="mb-3 pt-3 border-t border-gray-100 dark:border-gray-700 grid grid-cols-2 gap-2 text-sm">
-                    <div><span className="text-gray-500 dark:text-gray-400">Giờ:</span> <span className="font-medium text-gray-900 dark:text-white">{record.time}</span></div>
-                    <div><span className="text-gray-500 dark:text-gray-400">Đường huyết:</span> <span className="font-bold text-red-600 dark:text-red-400">{record.testResult || '-'}</span></div>
-                    <div><span className="text-gray-500 dark:text-gray-400">Insulin:</span> <span className="text-gray-900 dark:text-white">{record.insulinType || '-'}</span></div>
-                    <div><span className="text-gray-500 dark:text-gray-400">Liều:</span> <span className="text-gray-900 dark:text-white">{record.dose ? `${record.dose} UI` : '-'}</span></div>
-                    {record.note && <div className="col-span-2"><span className="text-gray-500 dark:text-gray-400">Ghi chú:</span> <span className="text-gray-900 dark:text-white">{record.note}</span></div>}
+
+                  {/* Today's 4-slot matrix + ad-hoc readings */}
+                  <div className="lg:col-span-7 space-y-1.5">
+                    <div className="grid grid-cols-4 gap-1 sm:gap-2">
+                      {BG_SLOTS.map((slot) => {
+                        const rec = todayMap[slot.id];
+                        const hasVal =
+                          rec && rec.testResult !== undefined && rec.testResult !== '';
+                        const level = getBGLevel(rec?.testResult);
+                        const cls = getBGLevelClasses(level);
+                        const insText = formatInsulinCompact(rec);
+
+                        return (
+                          <div
+                            key={slot.id}
+                            className="text-center rounded-xl px-1 py-1.5 sm:p-1.5 bg-slate-50/70 dark:bg-slate-950/40 border border-slate-100 dark:border-slate-800/80 flex flex-col justify-start"
+                          >
+                            <div className="lg:hidden font-mono text-[10px] text-slate-400 mb-0.5">
+                              {slot.timeLabel}
+                            </div>
+                            <div
+                              className={`rounded-md py-0.5 px-1 font-mono text-xs sm:text-sm font-bold tabular-nums leading-tight ${
+                                hasVal ? `${cls.pillBg} ${cls.text}` : 'text-slate-300 dark:text-slate-700'
+                              }`}
+                            >
+                              {hasVal ? rec!.testResult : '—'}
+                            </div>
+                            <div className="mt-1 text-[10px] sm:text-[11px] leading-snug text-slate-600 dark:text-slate-300 break-words whitespace-normal">
+                              {insText || (hasVal ? 'Không dùng' : '')}
+                            </div>
+                          </div>
+                        );
+                      })}
+                    </div>
+
+                    {todayOther.length > 0 && (
+                      <div className="flex flex-wrap items-center gap-x-3 gap-y-1 px-2 py-1 rounded-lg bg-[#F3EEFF]/80 dark:bg-violet-950/30 text-xs">
+                        <span className="font-semibold text-violet-700 dark:text-violet-300">
+                          Mốc khác:
+                        </span>
+                        {todayOther.map((rec) => {
+                          const level = getBGLevel(rec.testResult);
+                          const cls = getBGLevelClasses(level);
+                          const insText = formatInsulinCompact(rec);
+                          const hasVal =
+                            rec.testResult !== undefined && rec.testResult !== '';
+                          return (
+                            <span
+                              key={rec.id}
+                              className="inline-flex items-center gap-1 font-mono tabular-nums"
+                            >
+                              <span className="text-slate-500 dark:text-slate-400">{rec.time}</span>
+                              <span className={`font-bold ${hasVal ? cls.text : 'text-slate-400'}`}>
+                                {hasVal ? rec.testResult : '—'}
+                              </span>
+                              {insText && (
+                                <span className="font-sans text-[11px] text-slate-600 dark:text-slate-300">
+                                  ({insText})
+                                </span>
+                              )}
+                            </span>
+                          );
+                        })}
+                      </div>
+                    )}
                   </div>
-                )}
 
-                <div className="flex justify-end gap-2 border-t border-gray-100 dark:border-gray-700 pt-[5px]">
-                  <button 
-                    onClick={(e) => handleEdit(patient, e)}
-                    className="px-4 py-2 text-sm font-medium text-blue-600 bg-blue-50 dark:text-blue-400 dark:bg-blue-900/30 rounded-xl transition-colors flex items-center"
-                  >
-                    <Edit2 className="w-4 h-4 mr-2" />
-                    Edit
-                  </button>
-                  <button 
-                    onClick={(e) => {
-                      e.stopPropagation();
-                      setDeleteConfirm(patient.id);
-                    }}
-                    className="px-4 py-2 text-sm font-medium text-red-600 bg-red-50 dark:text-red-400 dark:bg-red-900/30 rounded-xl transition-colors flex items-center"
-                  >
-                    <Trash2 className="w-4 h-4 mr-2" />
-                    Delete
-                  </button>
+                  {/* Desktop Actions */}
+                  <div className="hidden lg:flex lg:col-span-2 items-center justify-end gap-1.5 shrink-0">
+                    {actionButtons}
+                    <ChevronRight className="w-4 h-4 text-slate-400 ml-0.5" />
+                  </div>
                 </div>
-              </div>
-            )})}
-          </div>
-        </>
-      )}
-
-      {/* Delete Confirmation Modal */}
-      {deleteConfirm && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/50 backdrop-blur-sm animate-in fade-in duration-200">
-          <div className="bg-white dark:bg-gray-800 rounded-2xl p-6 w-full max-w-sm shadow-xl">
-            <h3 className="text-lg font-bold text-gray-900 dark:text-white mb-2">Xác nhận xoá</h3>
-            <p className="text-gray-600 dark:text-gray-400 mb-6">
-              Bạn có chắc chắn muốn xoá bệnh nhân này? Mọi dữ liệu đường huyết của bệnh nhân cũng sẽ bị xoá.
-            </p>
-            <div className="flex justify-end gap-3">
-              <button
-                onClick={() => setDeleteConfirm(null)}
-                className="px-4 py-2 rounded-xl border border-gray-200 dark:border-gray-700 text-gray-700 dark:text-gray-300 hover:bg-gray-50 dark:hover:bg-gray-700 transition-colors font-medium"
-              >
-                Huỷ
-              </button>
-              <button
-                onClick={() => handleDelete(deleteConfirm)}
-                className="px-4 py-2 rounded-xl bg-red-600 text-white hover:bg-red-700 transition-colors font-medium shadow-sm"
-              >
-                Xoá
-              </button>
-            </div>
+              );
+            })}
           </div>
         </div>
       )}
+
+      {/* Legend Bar */}
+      <div className="bg-white dark:bg-[#111325] border border-[#EAE6F6] dark:border-[#242640] rounded-2xl px-4 py-2.5 flex flex-wrap items-center justify-between gap-2 text-xs">
+        <span className="font-semibold text-slate-700 dark:text-slate-300">
+          Đường huyết hôm nay (mmol/L)
+        </span>
+        <div className="flex flex-wrap items-center gap-x-4 gap-y-1 font-mono tabular-nums text-slate-600 dark:text-slate-300">
+          <span className="inline-flex items-center gap-1.5">
+            <span className="w-2.5 h-2.5 rounded-full bg-emerald-500" />
+            <span>3.9 – 8.9</span>
+          </span>
+          <span className="inline-flex items-center gap-1.5">
+            <span className="w-2.5 h-2.5 rounded-full bg-amber-500" />
+            <span>9.0 – 11.9</span>
+          </span>
+          <span className="inline-flex items-center gap-1.5">
+            <span className="w-2.5 h-2.5 rounded-full bg-red-500" />
+            <span>≥ 12.0 / &lt; 3.9</span>
+          </span>
+        </div>
+      </div>
+
+      {showModal && (
+        <div className="fixed inset-0 z-50 flex items-end sm:items-center justify-center sm:p-4">
+          <div
+            className="fixed inset-0 bg-slate-950/50 backdrop-blur-[2px]"
+            onClick={() => setShowModal(false)}
+          />
+          <div className="relative z-10 w-full sm:max-w-md max-h-[90dvh] bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-t-3xl sm:rounded-2xl flex flex-col overflow-hidden">
+            <div className="px-4 sm:px-5 py-2.5 sm:py-3.5 border-b border-slate-200 dark:border-slate-800 flex items-center justify-between shrink-0">
+              <h3 className="text-sm sm:text-base font-bold text-slate-900 dark:text-slate-100">
+                {editing ? 'Sửa thông tin bệnh nhân' : 'Thêm bệnh nhân theo dõi ĐH'}
+              </h3>
+              <button
+                type="button"
+                onClick={() => setShowModal(false)}
+                className="p-1 text-slate-400 hover:text-slate-700"
+              >
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+
+            <form onSubmit={handleSave} className="flex-1 min-h-0 flex flex-col overflow-hidden">
+              <div className="p-3.5 sm:p-5 overflow-y-auto space-y-2.5 sm:space-y-3.5 flex-1 min-h-0">
+                {!editing && (
+                  <QuickPatientPicker
+                    source="present"
+                    label="Chọn từ bệnh nhân hiện diện"
+                    onSelect={applyPrefill}
+                  />
+                )}
+
+                <div>
+                  <label className="block text-[11px] sm:text-xs font-medium text-slate-600 dark:text-slate-400 mb-1">
+                    Họ tên bệnh nhân *
+                  </label>
+                  <PatientNameAutocomplete
+                    required
+                    value={name}
+                    onChange={setName}
+                    onSelectPatient={applyPrefill}
+                    openOnFocus={!editing}
+                    className="w-full h-9 sm:h-10 px-3 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 text-sm text-slate-900 dark:text-slate-100 focus:outline-none focus:border-violet-500"
+                  />
+                </div>
+
+                <div className="grid grid-cols-2 gap-2.5 sm:gap-3">
+                  <div>
+                    <label className="block text-[11px] sm:text-xs font-medium text-slate-600 dark:text-slate-400 mb-1">
+                      Số phòng
+                    </label>
+                    <AutoExpandField
+                      value={room}
+                      onChange={(e) => setRoom(e.target.value)}
+                      className="w-full h-9 sm:h-10 px-3 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 text-xs sm:text-sm font-mono text-slate-900 dark:text-slate-100"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-[11px] sm:text-xs font-medium text-slate-600 dark:text-slate-400 mb-1">
+                      Bác sĩ phụ trách
+                    </label>
+                    <AutoExpandField
+                      value={doctor}
+                      onChange={(e) => setDoctor(e.target.value)}
+                      className="w-full h-9 sm:h-10 px-3 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 text-sm text-slate-900 dark:text-slate-100"
+                    />
+                  </div>
+                </div>
+              </div>
+
+              <div className="px-4 sm:px-5 py-2.5 sm:py-3 border-t border-slate-100 dark:border-slate-800 bg-white dark:bg-slate-900 flex justify-end gap-2 shrink-0 pb-safe">
+                <button
+                  type="button"
+                  onClick={() => setShowModal(false)}
+                  className="h-9 sm:h-10 px-4 rounded-xl text-sm font-medium text-slate-600 dark:text-slate-400"
+                >
+                  Hủy
+                </button>
+                <button
+                  type="submit"
+                  disabled={saving}
+                  className="h-9 sm:h-10 px-5 rounded-xl bg-violet-600 hover:bg-violet-700 dark:bg-violet-500 dark:hover:bg-violet-400 text-white text-sm font-semibold disabled:opacity-50"
+                >
+                  {saving ? 'Đang lưu...' : 'Lưu'}
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
+      <ImageExportModal
+        open={showExportModal}
+        title="Xuất ảnh đường huyết & Insulin trong ngày"
+        subtitle={
+          exportPrepared.rows.length > 0
+            ? `Ngày ${exportDisplayDate} · ${exportPrepared.rows.length} BN · ${exportPrepared.totalMeasurements} lượt đo`
+            : `Ngày ${exportDisplayDate}`
+        }
+        loading={exportFetching || exportGenerating}
+        emptyMessage={
+          exportOnlyMeasured
+            ? `Chưa có kết quả đo đường huyết trong ngày ${exportDisplayDate}.`
+            : 'Chưa có bệnh nhân trong danh sách theo dõi đường huyết.'
+        }
+        image={exportImage}
+        onClose={() => setShowExportModal(false)}
+        controls={
+          <>
+            <label className="inline-flex items-center gap-2 text-xs font-medium text-slate-600 dark:text-slate-300">
+              <span>Ngày</span>
+              <input
+                type="date"
+                value={exportDate}
+                onChange={(e) => setExportDate(e.target.value)}
+                className="h-9 px-2.5 rounded-lg border border-[#E5E0F5] dark:border-slate-700 bg-white dark:bg-slate-900 text-xs sm:text-sm font-mono text-slate-900 dark:text-slate-100 focus:outline-none focus:border-violet-500"
+              />
+            </label>
+
+            <label className="inline-flex items-center gap-2 text-xs font-medium text-slate-700 dark:text-slate-300 cursor-pointer select-none">
+              <input
+                type="checkbox"
+                checked={exportOnlyMeasured}
+                onChange={(e) => setExportOnlyMeasured(e.target.checked)}
+                className="w-4 h-4 rounded border-slate-300 dark:border-slate-600 text-violet-600 focus:ring-violet-500"
+              />
+              <span>Chỉ hiện BN có kết quả đo</span>
+            </label>
+          </>
+        }
+      />
     </div>
   );
 }

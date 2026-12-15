@@ -1,378 +1,284 @@
-import React, { useState } from 'react';
-import { useTheme } from '../context/ThemeContext';
-import { useSettings, CustomField } from '../context/SettingsContext';
-import { Moon, Sun, Palette, Building2, Plus, X, ListPlus, Edit2, Trash2, Monitor } from 'lucide-react';
+import React, { useEffect, useState } from 'react';
+import { Plus, Trash2, Save } from 'lucide-react';
+import { useSettings } from '../context/SettingsContext';
+import { useToast } from '../context/ToastContext';
+import { useConfirmDelete } from '../context/ConfirmDeleteContext';
+import { CustomField } from '../types';
+import { AutoExpandField } from './AutoExpandField';
+import { useSubmitLock } from '../hooks/useSubmitGuard';
 
 export default function Settings() {
-  const { themeColor, setThemeColor, themeMode, setThemeMode } = useTheme();
-  const { departments, addDepartment, removeDepartment, updateDepartment, functionFields, addField, removeField, haMachines, ecgMachines, updateMachines, loading } = useSettings();
+  const {
+    departments,
+    addDepartment,
+    removeDepartment,
+    haMachines,
+    ecgMachines,
+    updateMachines,
+    functionFields,
+    addField,
+    removeField,
+  } = useSettings();
+  const { showToast } = useToast();
+  const { confirmDelete } = useConfirmDelete();
 
   const [newDept, setNewDept] = useState('');
-  const [editingDept, setEditingDept] = useState<string | null>(null);
-  const [editDeptName, setEditDeptName] = useState('');
-  
-  // Custom Field Form State
-  const [selectedFunction, setSelectedFunction] = useState('hoichan');
-  const [newFieldName, setNewFieldName] = useState('');
-  const [newFieldType, setNewFieldType] = useState<'text' | 'number' | 'date' | 'textarea'>('text');
-  const [newFieldRequired, setNewFieldRequired] = useState(false);
+  const [haCount, setHaCount] = useState(haMachines);
+  const [ecgCount, setEcgCount] = useState(ecgMachines);
 
-  // Machines state
-  const [tempHaMachines, setTempHaMachines] = useState(haMachines.toString());
-  const [tempEcgMachines, setTempEcgMachines] = useState(ecgMachines.toString());
-
-  // Update temp states when context changes
-  React.useEffect(() => {
-    setTempHaMachines(haMachines.toString());
-    setTempEcgMachines(ecgMachines.toString());
+  useEffect(() => {
+    setHaCount(haMachines);
+    setEcgCount(ecgMachines);
   }, [haMachines, ecgMachines]);
 
-  const handleUpdateMachines = () => {
-    const ha = parseInt(tempHaMachines) || 0;
-    const ecg = parseInt(tempEcgMachines) || 0;
-    updateMachines(ha, ecg);
-  };
+  const [fieldName, setFieldName] = useState('');
+  const [fieldType, setFieldType] = useState<CustomField['type']>('text');
+  const [fieldOptions, setFieldOptions] = useState('');
+  const [savingMachines, setSavingMachines] = useState(false);
+  const [savingDept, setSavingDept] = useState(false);
+  const [savingField, setSavingField] = useState(false);
+  const machinesLock = useSubmitLock();
+  const deptLock = useSubmitLock();
+  const fieldLock = useSubmitLock();
 
-  const colors = [
-    { id: 'blue', name: 'Xanh dương (Mặc định)', class: 'bg-blue-500' },
-    { id: 'green', name: 'Xanh lá', class: 'bg-green-500' },
-    { id: 'purple', name: 'Tím', class: 'bg-purple-500' },
-    { id: 'orange', name: 'Cam', class: 'bg-orange-500' },
-  ] as const;
+  const consultFields = functionFields['hoichan'] || [];
 
-  const FUNCTIONS = [
-    { id: 'hoichan', name: 'Quản lý hội chẩn' },
-    { id: 'ravien', name: 'Báo ra viện' },
-    { id: 'dhst-moi', name: 'Báo DHST mới' },
-    { id: 'dhst-ngay', name: 'Báo DHST hàng ngày' },
-    { id: 'holter-ha', name: 'Holter HA' },
-    { id: 'holter-ecg', name: 'Holter ECG' },
-    { id: 'duonghuyet', name: 'Báo đường huyết' },
-    { id: 'cls', name: 'Báo CLS trả sau' },
-    { id: 'baocaotruc', name: 'Báo cáo trực' },
-    { id: 'congviectuan', name: 'Báo công việc tuần' },
-  ];
-
-  const handleAddDept = (e: React.FormEvent) => {
+  const handleAddDept = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (newDept.trim() && !loading) {
-      addDepartment(newDept.trim());
-      setNewDept('');
-    }
+    const trimmed = newDept.trim();
+    if (!trimmed) return;
+    await deptLock.runWithLock(async () => {
+      setSavingDept(true);
+      try {
+        await addDepartment(trimmed);
+        setNewDept('');
+        showToast('Đã thêm khoa vào danh mục.');
+      } catch (err) {
+        console.error(err);
+        showToast('Không thể thêm khoa.', 'error');
+      } finally {
+        setSavingDept(false);
+      }
+    });
   };
 
-  const handleUpdateDept = (oldDept: string) => {
-    if (editDeptName.trim() && editDeptName !== oldDept && !loading) {
-      updateDepartment(oldDept, editDeptName.trim());
-      setEditingDept(null);
-    } else {
-      setEditingDept(null);
-    }
-  };
-
-  const handleAddField = (e: React.FormEvent) => {
+  const handleSaveMachines = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (newFieldName.trim()) {
-      addField(selectedFunction, {
-        id: Date.now().toString(),
-        name: newFieldName.trim(),
-        type: newFieldType,
-        required: newFieldRequired
-      });
-      setNewFieldName('');
-      setNewFieldType('text');
-      setNewFieldRequired(false);
-    }
+    await machinesLock.runWithLock(async () => {
+      setSavingMachines(true);
+      try {
+        await updateMachines(
+          Math.max(1, Number(haCount) || 1),
+          Math.max(1, Number(ecgCount) || 1)
+        );
+        showToast('Đã cập nhật số lượng máy Holter.');
+      } catch (err) {
+        console.error(err);
+        showToast('Không thể lưu cấu hình máy.', 'error');
+      } finally {
+        setSavingMachines(false);
+      }
+    });
+  };
+
+  const handleAddCustomField = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const trimmed = fieldName.trim();
+    if (!trimmed) return;
+    await fieldLock.runWithLock(async () => {
+      setSavingField(true);
+      try {
+        const field: CustomField = {
+          id: `field_${Date.now()}`,
+          name: trimmed,
+          type: fieldType,
+          options:
+            fieldType === 'select'
+              ? fieldOptions
+                  .split(',')
+                  .map((s) => s.trim())
+                  .filter(Boolean)
+              : undefined,
+        };
+        await addField('hoichan', field);
+        setFieldName('');
+        setFieldOptions('');
+        showToast('Đã thêm trường dữ liệu tùy chỉnh cho Hội chẩn.');
+      } catch (err) {
+        console.error(err);
+        showToast('Không thể thêm trường dữ liệu.', 'error');
+      } finally {
+        setSavingField(false);
+      }
+    });
   };
 
   return (
-    <div className="max-w-4xl mx-auto space-y-8 animate-in fade-in duration-500 pb-20">
-      <h2 className="text-2xl font-bold text-gray-900 dark:text-white mb-6">Cài Đặt Hệ Thống</h2>
+    <div className="space-y-6 max-w-4xl">
+      <h2 className="text-xl font-bold text-slate-900 dark:text-slate-100">Cài đặt</h2>
 
-      <div className="grid grid-cols-1 md:grid-cols-2 gap-8">
-        <div className="space-y-8">
-          {/* Theme Mode */}
-          <div className="bg-white dark:bg-gray-800 rounded-2xl shadow-sm border border-gray-200 dark:border-gray-700 p-6">
-            <h3 className="text-lg font-semibold text-gray-900 dark:text-white mb-4 flex items-center">
-              {themeMode === 'light' ? <Sun className="w-5 h-5 mr-2" /> : <Moon className="w-5 h-5 mr-2" />}
-              Chế độ hiển thị
-            </h3>
-            <div className="flex space-x-4">
+      {/* Holter Machine Counts */}
+      <section className="bg-white dark:bg-[#111325] border border-[#EAE6F6] dark:border-[#242640] rounded-2xl p-5 space-y-4">
+        <h3 className="text-base font-bold text-slate-900 dark:text-slate-100">
+          Số lượng máy Holter
+        </h3>
+
+        <form onSubmit={handleSaveMachines} className="grid grid-cols-1 sm:grid-cols-3 gap-3 items-end">
+          <div>
+            <label className="block text-xs font-medium text-slate-600 dark:text-slate-400 mb-1">
+              Số máy Holter HA
+            </label>
+            <input
+              type="number"
+              min={1}
+              value={haCount}
+              onChange={(e) => setHaCount(Number(e.target.value))}
+              className="w-full h-10 px-3 rounded-xl border border-[#E5E0F5] dark:border-slate-700 bg-[#FAF8FF] dark:bg-slate-950 text-sm font-mono focus:outline-none focus:border-violet-500"
+            />
+          </div>
+          <div>
+            <label className="block text-xs font-medium text-slate-600 dark:text-slate-400 mb-1">
+              Số máy Holter ECG
+            </label>
+            <input
+              type="number"
+              min={1}
+              value={ecgCount}
+              onChange={(e) => setEcgCount(Number(e.target.value))}
+              className="w-full h-10 px-3 rounded-xl border border-[#E5E0F5] dark:border-slate-700 bg-[#FAF8FF] dark:bg-slate-950 text-sm font-mono focus:outline-none focus:border-violet-500"
+            />
+          </div>
+          <button
+            type="submit"
+            disabled={savingMachines}
+            className="h-10 px-4 rounded-xl bg-violet-600 hover:bg-violet-700 dark:bg-violet-500 dark:hover:bg-violet-400 text-white text-sm font-semibold inline-flex items-center justify-center gap-1.5 disabled:opacity-50"
+          >
+            <Save className="w-4 h-4" />
+            <span>{savingMachines ? 'Đang lưu...' : 'Lưu cấu hình máy'}</span>
+          </button>
+        </form>
+      </section>
+
+      {/* Departments Directory */}
+      <section className="bg-white dark:bg-[#111325] border border-[#EAE6F6] dark:border-[#242640] rounded-2xl p-5 space-y-4">
+        <h3 className="text-base font-bold text-slate-900 dark:text-slate-100">
+          Danh mục khoa hội chẩn
+        </h3>
+
+        <form onSubmit={handleAddDept} className="flex items-start gap-2">
+          <AutoExpandField
+            value={newDept}
+            onChange={(e) => setNewDept(e.target.value)}
+            placeholder="Nhập tên khoa mới (VD: Khoa Tim mạch)..."
+            className="flex-1 h-10 px-3 rounded-xl border border-[#E5E0F5] dark:border-slate-700 bg-[#FAF8FF] dark:bg-slate-950 text-sm focus:outline-none focus:border-violet-500"
+          />
+          <button
+            type="submit"
+            disabled={savingDept}
+            className="h-10 px-4 rounded-xl bg-violet-600 hover:bg-violet-700 dark:bg-violet-500 dark:hover:bg-violet-400 text-white text-xs font-semibold inline-flex items-center gap-1.5 whitespace-nowrap disabled:opacity-50"
+          >
+            <Plus className="w-4 h-4" />
+            <span>{savingDept ? 'Đang thêm...' : 'Thêm khoa'}</span>
+          </button>
+        </form>
+
+        <div className="divide-y divide-[#F1EEF9] dark:divide-slate-800 border border-[#EAE6F6] dark:border-slate-800 rounded-xl overflow-hidden">
+          {departments.map((d) => (
+            <div key={d} className="px-4 py-2.5 flex items-center justify-between text-sm">
+              <span className="font-medium text-slate-800 dark:text-slate-200">{d}</span>
               <button
-                onClick={() => setThemeMode('light')}
-                className={`flex-1 py-3 px-4 rounded-xl border-2 flex items-center justify-center transition-all ${
-                  themeMode === 'light' 
-                    ? 'border-primary-500 bg-primary-50 text-primary-700 dark:bg-primary-900/30 dark:text-primary-400' 
-                    : 'border-gray-200 dark:border-gray-700 text-gray-600 dark:text-gray-400 hover:border-gray-300 dark:hover:border-gray-600'
-                }`}
+                type="button"
+                onClick={() =>
+                  confirmDelete({
+                    title: 'Xóa khoa khỏi danh mục?',
+                    description: `Khoa “${d}” sẽ bị xóa khỏi danh sách hội chẩn. Thao tác này không thể hoàn tác.`,
+                    onConfirm: async () => {
+                      await removeDepartment(d);
+                      showToast(`Đã xóa ${d}.`);
+                    },
+                  })
+                }
+                className="p-1.5 text-slate-400 hover:text-red-600"
+                aria-label={`Xóa ${d}`}
               >
-                <Sun className="w-5 h-5 mr-2" /> Sáng
-              </button>
-              <button
-                onClick={() => setThemeMode('dark')}
-                className={`flex-1 py-3 px-4 rounded-xl border-2 flex items-center justify-center transition-all ${
-                  themeMode === 'dark' 
-                    ? 'border-primary-500 bg-primary-50 text-primary-700 dark:bg-primary-900/30 dark:text-primary-400' 
-                    : 'border-gray-200 dark:border-gray-700 text-gray-600 dark:text-gray-400 hover:border-gray-300 dark:hover:border-gray-600'
-                }`}
-              >
-                <Moon className="w-5 h-5 mr-2" /> Tối
+                <Trash2 className="w-4 h-4" />
               </button>
             </div>
-          </div>
-
-          {/* Theme Color */}
-          <div className="bg-white dark:bg-gray-800 rounded-2xl shadow-sm border border-gray-200 dark:border-gray-700 p-6">
-            <h3 className="text-lg font-semibold text-gray-900 dark:text-white mb-4 flex items-center">
-              <Palette className="w-5 h-5 mr-2" />
-              Màu chủ đạo
-            </h3>
-            <div className="grid grid-cols-2 sm:grid-cols-4 gap-4">
-              {colors.map((color) => (
-                <button
-                  key={color.id}
-                  onClick={() => setThemeColor(color.id)}
-                  className={`flex flex-col items-center p-4 rounded-xl border-2 transition-all ${
-                    themeColor === color.id
-                      ? 'border-primary-500 bg-primary-50 dark:bg-primary-900/30'
-                      : 'border-gray-200 dark:border-gray-700 hover:border-gray-300 dark:hover:border-gray-600'
-                  }`}
-                >
-                  <div className={`w-8 h-8 rounded-full ${color.class} mb-2 shadow-sm`} />
-                  <span className={`text-sm font-medium ${
-                    themeColor === color.id ? 'text-primary-700 dark:text-primary-400' : 'text-gray-600 dark:text-gray-400'
-                  }`}>
-                    {color.name}
-                  </span>
-                </button>
-              ))}
-            </div>
-          </div>
-
-          {/* Department Management */}
-          <div className="bg-white dark:bg-gray-800 rounded-2xl shadow-sm border border-gray-200 dark:border-gray-700 p-6">
-            <h3 className="text-lg font-semibold text-gray-900 dark:text-white mb-4 flex items-center">
-              <Building2 className="w-5 h-5 mr-2" />
-              Quản lý Khoa
-            </h3>
-            
-            <form onSubmit={handleAddDept} className="flex gap-2 mb-4">
-              <input
-                type="text"
-                value={newDept}
-                onChange={(e) => setNewDept(e.target.value)}
-                placeholder="Nhập tên khoa mới..."
-                className="flex-1 px-4 py-2.5 bg-gray-50 dark:bg-gray-900 border border-gray-200 dark:border-gray-700 rounded-xl focus:ring-2 focus:ring-primary-500 outline-none dark:text-white"
-              />
-              <button
-                type="submit"
-                disabled={!newDept.trim()}
-                className="px-4 py-2.5 bg-primary-600 hover:bg-primary-700 disabled:opacity-50 text-white rounded-xl font-medium transition-colors flex items-center"
-              >
-                <Plus className="w-5 h-5" />
-              </button>
-            </form>
-
-            <div className="space-y-2">
-              {departments.map(dept => (
-                <div key={dept} className="flex items-center justify-between bg-gray-50 dark:bg-gray-900/50 p-3 rounded-xl border border-gray-100 dark:border-gray-700">
-                  {editingDept === dept ? (
-                    <div className="flex-1 flex gap-2">
-                      <input
-                        type="text"
-                        autoFocus
-                        value={editDeptName}
-                        onChange={(e) => setEditDeptName(e.target.value)}
-                        onKeyDown={(e) => {
-                          if (e.key === 'Enter') handleUpdateDept(dept);
-                          if (e.key === 'Escape') setEditingDept(null);
-                        }}
-                        className="flex-1 px-3 py-1.5 bg-white dark:bg-gray-800 border border-gray-200 dark:border-gray-700 rounded-lg outline-none dark:text-white text-sm"
-                      />
-                      <button
-                        onClick={() => handleUpdateDept(dept)}
-                        className="p-1.5 text-green-600 hover:bg-green-50 dark:hover:bg-green-900/30 rounded-lg transition-colors"
-                      >
-                        <Plus className="w-4 h-4" />
-                      </button>
-                    </div>
-                  ) : (
-                    <>
-                      <span className="text-sm font-medium text-gray-700 dark:text-gray-200">{dept}</span>
-                      <div className="flex items-center gap-1">
-                        <button
-                          onClick={() => {
-                            setEditingDept(dept);
-                            setEditDeptName(dept);
-                          }}
-                          className="p-1.5 text-gray-400 hover:text-primary-500 hover:bg-primary-50 dark:hover:bg-primary-900/30 rounded-lg transition-colors"
-                        >
-                          <Edit2 className="w-4 h-4" />
-                        </button>
-                        <button
-                          onClick={() => removeDepartment(dept)}
-                          className="p-1.5 text-gray-400 hover:text-red-500 hover:bg-red-50 dark:hover:bg-red-900/30 rounded-lg transition-colors"
-                        >
-                          <Trash2 className="w-4 h-4" />
-                        </button>
-                      </div>
-                    </>
-                  )}
-                </div>
-              ))}
-            </div>
-          </div>
+          ))}
         </div>
+      </section>
 
-        <div className="space-y-8">
-          {/* Machines Management */}
-          <div className="bg-white dark:bg-gray-800 rounded-2xl shadow-sm border border-gray-200 dark:border-gray-700 p-6">
-            <h3 className="text-lg font-semibold text-gray-900 dark:text-white mb-4 flex items-center">
-              <Monitor className="w-5 h-5 mr-2" />
-              Quản lý máy Holter
-            </h3>
-            <div className="grid grid-cols-2 gap-4">
-              <div>
-                <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-2">Số lượng Holter HA</label>
-                <input
-                  type="number"
-                  value={tempHaMachines}
-                  onChange={(e) => setTempHaMachines(e.target.value)}
-                  min="0"
-                  className="w-full px-4 py-2.5 bg-gray-50 dark:bg-gray-900 border border-gray-200 dark:border-gray-700 rounded-xl focus:ring-2 focus:ring-primary-500 outline-none dark:text-white"
-                />
-              </div>
-              <div>
-                <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-2">Số lượng Holter ECG</label>
-                <input
-                  type="number"
-                  value={tempEcgMachines}
-                  onChange={(e) => setTempEcgMachines(e.target.value)}
-                  min="0"
-                  className="w-full px-4 py-2.5 bg-gray-50 dark:bg-gray-900 border border-gray-200 dark:border-gray-700 rounded-xl focus:ring-2 focus:ring-primary-500 outline-none dark:text-white"
-                />
-              </div>
-            </div>
-            <div className="mt-4 flex justify-end">
-              <button
-                onClick={handleUpdateMachines}
-                className="px-4 py-2 bg-primary-600 hover:bg-primary-700 text-white rounded-lg transition-colors text-sm font-medium shadow-sm"
-              >
-                Cập nhật số máy
-              </button>
-            </div>
-          </div>
+      {/* Custom Fields for Consultation */}
+      <section className="bg-white dark:bg-[#111325] border border-[#EAE6F6] dark:border-[#242640] rounded-2xl p-5 space-y-4">
+        <h3 className="text-base font-bold text-slate-900 dark:text-slate-100">
+          Trường mở rộng Hội chẩn
+        </h3>
 
-          {/* Custom Fields Management */}
-          <div className="bg-white dark:bg-gray-800 rounded-2xl shadow-sm border border-gray-200 dark:border-gray-700 p-6">
-            <h3 className="text-lg font-semibold text-gray-900 dark:text-white mb-4 flex items-center">
-              <ListPlus className="w-5 h-5 mr-2" />
-              Trường dữ liệu tùy chỉnh
-            </h3>
-            
-            <div className="mb-6">
-              <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-2">
-                Chọn chức năng để cấu hình
-              </label>
-              <select
-                value={selectedFunction}
-                onChange={(e) => setSelectedFunction(e.target.value)}
-                className="w-full px-4 py-2.5 bg-gray-50 dark:bg-gray-900 border border-gray-200 dark:border-gray-700 rounded-xl focus:ring-2 focus:ring-primary-500 outline-none dark:text-white"
-              >
-                {FUNCTIONS.map(f => (
-                  <option key={f.id} value={f.id}>{f.name}</option>
-                ))}
-              </select>
-            </div>
+        <form onSubmit={handleAddCustomField} className="grid grid-cols-1 sm:grid-cols-12 items-start gap-2.5">
+          <AutoExpandField
+            value={fieldName}
+            onChange={(e) => setFieldName(e.target.value)}
+            placeholder="Tên trường (VD: Mức độ khẩn)"
+            className="sm:col-span-5 h-10 px-3 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 text-sm"
+          />
+          <select
+            value={fieldType}
+            onChange={(e) => setFieldType(e.target.value as CustomField['type'])}
+            className="sm:col-span-3 h-10 px-2.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 text-sm"
+          >
+            <option value="text">Văn bản</option>
+            <option value="number">Số</option>
+            <option value="date">Ngày</option>
+            <option value="select">Danh sách chọn</option>
+          </select>
+          <button
+            type="submit"
+            disabled={savingField}
+            className="sm:col-span-4 h-10 px-4 rounded-xl bg-violet-600 hover:bg-violet-700 dark:bg-violet-500 dark:hover:bg-violet-400 text-white text-xs font-semibold inline-flex items-center justify-center gap-1.5 disabled:opacity-50"
+          >
+            <Plus className="w-4 h-4" />
+            <span>{savingField ? 'Đang thêm...' : 'Thêm trường'}</span>
+          </button>
+          {fieldType === 'select' && (
+            <AutoExpandField
+              value={fieldOptions}
+              onChange={(e) => setFieldOptions(e.target.value)}
+              placeholder="Các lựa chọn phân tách bằng dấu phẩy (VD: Thường, Khẩn, Cấp cứu)"
+              className="sm:col-span-12 h-10 px-3 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 text-sm"
+            />
+          )}
+        </form>
 
-            <form onSubmit={handleAddField} className="space-y-4 mb-6 p-4 bg-gray-50 dark:bg-gray-900/50 rounded-xl border border-gray-200 dark:border-gray-700">
-              <h4 className="text-sm font-semibold text-gray-900 dark:text-white mb-3">Thêm trường mới</h4>
-              
-              <div>
-                <label className="block text-xs font-medium text-gray-500 dark:text-gray-400 mb-1">Tên trường</label>
-                <input
-                  type="text"
-                  required
-                  value={newFieldName}
-                  onChange={(e) => setNewFieldName(e.target.value)}
-                  placeholder="VD: Ghi chú thêm..."
-                  className="w-full px-3 py-2 bg-white dark:bg-gray-800 border border-gray-200 dark:border-gray-700 rounded-lg focus:ring-2 focus:ring-primary-500 outline-none dark:text-white text-sm"
-                />
-              </div>
-              
-              <div className="grid grid-cols-2 gap-3">
+        {consultFields.length > 0 && (
+          <div className="divide-y divide-slate-100 dark:divide-slate-800 border border-slate-200 dark:border-slate-800 rounded-xl overflow-hidden">
+            {consultFields.map((f) => (
+              <div key={f.id} className="px-4 py-2.5 flex items-center justify-between text-sm">
                 <div>
-                  <label className="block text-xs font-medium text-gray-500 dark:text-gray-400 mb-1">Loại dữ liệu</label>
-                  <select
-                    value={newFieldType}
-                    onChange={(e) => setNewFieldType(e.target.value as any)}
-                    className="w-full px-3 py-2 bg-white dark:bg-gray-800 border border-gray-200 dark:border-gray-700 rounded-lg focus:ring-2 focus:ring-primary-500 outline-none dark:text-white text-sm"
-                  >
-                    <option value="text">Văn bản ngắn</option>
-                    <option value="textarea">Văn bản dài</option>
-                    <option value="number">Số</option>
-                    <option value="date">Ngày tháng</option>
-                  </select>
+                  <span className="font-medium text-slate-900 dark:text-slate-100">{f.name}</span>
+                  <span className="text-xs text-slate-500 ml-2">({f.type})</span>
                 </div>
-                <div className="flex items-end pb-2">
-                  <label className="flex items-center cursor-pointer">
-                    <input
-                      type="checkbox"
-                      checked={newFieldRequired}
-                      onChange={(e) => setNewFieldRequired(e.target.checked)}
-                      className="w-4 h-4 text-primary-600 border-gray-300 rounded focus:ring-primary-500"
-                    />
-                    <span className="ml-2 text-sm text-gray-700 dark:text-gray-300">Bắt buộc nhập</span>
-                  </label>
-                </div>
+                <button
+                  type="button"
+                  onClick={() =>
+                    confirmDelete({
+                      title: 'Xóa trường mở rộng?',
+                      description: `Trường “${f.name}” sẽ bị xóa khỏi biểu mẫu hội chẩn. Thao tác này không thể hoàn tác.`,
+                      onConfirm: async () => {
+                        await removeField('hoichan', f.id);
+                        showToast(`Đã xóa trường ${f.name}.`);
+                      },
+                    })
+                  }
+                  className="p-1.5 text-slate-400 hover:text-red-600"
+                  aria-label={`Xóa trường ${f.name}`}
+                >
+                  <Trash2 className="w-4 h-4" />
+                </button>
               </div>
-
-              <button
-                type="submit"
-                disabled={!newFieldName.trim()}
-                className="w-full py-2 bg-primary-600 hover:bg-primary-700 disabled:opacity-50 text-white rounded-lg font-medium transition-colors flex items-center justify-center text-sm"
-              >
-                <Plus className="w-4 h-4 mr-2" />
-                Thêm trường
-              </button>
-            </form>
-
-            <div className="space-y-3">
-              <h4 className="text-sm font-semibold text-gray-900 dark:text-white">
-                Các trường tùy chỉnh hiện tại
-              </h4>
-              
-              {(!functionFields[selectedFunction] || functionFields[selectedFunction].length === 0) ? (
-                <p className="text-sm text-gray-500 dark:text-gray-400 italic">
-                  Chưa có trường tùy chỉnh nào cho chức năng này.
-                </p>
-              ) : (
-                <div className="space-y-2">
-                  {functionFields[selectedFunction].map(field => (
-                    <div key={field.id} className="flex items-center justify-between p-3 bg-gray-50 dark:bg-gray-900 rounded-lg border border-gray-200 dark:border-gray-700">
-                      <div>
-                        <div className="flex items-center">
-                          <span className="font-medium text-gray-900 dark:text-white text-sm">{field.name}</span>
-                          {field.required && <span className="ml-2 text-[10px] uppercase tracking-wider bg-red-100 text-red-600 dark:bg-red-900/30 dark:text-red-400 px-1.5 py-0.5 rounded">Bắt buộc</span>}
-                        </div>
-                        <div className="text-xs text-gray-500 dark:text-gray-400 mt-0.5">
-                          Loại: {field.type === 'text' ? 'Văn bản ngắn' : field.type === 'textarea' ? 'Văn bản dài' : field.type === 'number' ? 'Số' : 'Ngày tháng'}
-                        </div>
-                      </div>
-                      <button
-                        onClick={() => removeField(selectedFunction, field.id)}
-                        className="p-1.5 text-gray-400 hover:text-red-500 hover:bg-red-50 dark:hover:bg-red-900/30 rounded-md transition-colors"
-                      >
-                        <Trash2 className="w-4 h-4" />
-                      </button>
-                    </div>
-                  ))}
-                </div>
-              )}
-            </div>
+            ))}
           </div>
-        </div>
-      </div>
+        )}
+      </section>
     </div>
   );
 }

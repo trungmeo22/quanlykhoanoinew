@@ -1,341 +1,391 @@
-import React, { useState, useEffect } from 'react';
-import { 
-  Plus, ArrowLeft, Save, Trash2, Edit2, 
-  Search, User, Home, Stethoscope, FileText, 
-  AlertCircle, X, Calendar
-} from 'lucide-react';
-import { db } from '../firebase';
-import { 
-  collection, onSnapshot, query, 
-  orderBy, doc, deleteDoc, setDoc
-} from 'firebase/firestore';
-import { CriticalPatient } from '../types';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
+import { format, parseISO } from 'date-fns';
+import { Plus, Search, Edit2, Trash2, X, AlertTriangle } from 'lucide-react';
+import { useWardData } from '../context/WardDataContext';
+import { useToast } from '../context/ToastContext';
+import { useConfirmDelete } from '../context/ConfirmDeleteContext';
+import { CriticalPatient, PatientPrefill } from '../types';
+import QuickPatientPicker from './QuickPatientPicker';
+import PatientNameAutocomplete from './PatientNameAutocomplete';
+import { AutoExpandField } from './AutoExpandField';
+import { createDraftDocId, useSubmitLock } from '../hooks/useSubmitGuard';
 
-interface CriticalPatientsManagementProps {
-  onBack: () => void;
-}
+export default function CriticalPatientsManagement() {
+  const {
+    criticalPatients,
+    saveCriticalPatient,
+    deleteCriticalPatient,
+    getLatestVitalsForPatient,
+    prefillPatient,
+    clearPrefill,
+  } = useWardData();
+  const { showToast } = useToast();
+  const { confirmDelete } = useConfirmDelete();
 
-export default function CriticalPatientsManagement({ onBack }: CriticalPatientsManagementProps) {
-  const [records, setRecords] = useState<CriticalPatient[]>([]);
-  const [showForm, setShowForm] = useState(false);
-  const [editingRecord, setEditingRecord] = useState<CriticalPatient | null>(null);
-  const [searchTerm, setSearchTerm] = useState('');
-  const [isSaving, setIsSaving] = useState(false);
-  const [deleteConfirmId, setDeleteConfirmId] = useState<string | null>(null);
+  const [search, setSearch] = useState('');
+  const [showModal, setShowModal] = useState(false);
+  const [editing, setEditing] = useState<CriticalPatient | null>(null);
+  const [saving, setSaving] = useState(false);
+  const { runWithLock } = useSubmitLock();
+  const draftIdRef = useRef<string>('');
 
-  // Form states
-  const [patientName, setPatientName] = useState('');
-  const [age, setAge] = useState('');
-  const [room, setRoom] = useState('');
-  const [doctor, setDoctor] = useState('');
-  const [diagnosis, setDiagnosis] = useState('');
-  const [note, setNote] = useState('');
+  const [form, setForm] = useState({
+    patientName: '',
+    age: '',
+    room: '',
+    doctor: '',
+    diagnosis: '',
+    note: '',
+  });
 
-  useEffect(() => {
-    const q = query(collection(db, 'critical_patients'), orderBy('createdAt', 'desc'));
-    const unsubscribe = onSnapshot(q, (snapshot) => {
-      setRecords(snapshot.docs.map(d => ({ ...d.data(), id: d.id } as CriticalPatient)));
+  const applyPrefill = (p: PatientPrefill) => {
+    const derivedNote = [
+      p.bloodPressure ? `HA ${p.bloodPressure}` : '',
+      p.pulse ? `M ${p.pulse}` : '',
+      p.spo2 ? `SpO2 ${p.spo2}%` : '',
+      p.note || '',
+    ]
+      .filter(Boolean)
+      .join(' · ');
+
+    setForm({
+      patientName: p.patientName || '',
+      room: p.room || '',
+      age: p.age || '',
+      doctor: p.doctor || '',
+      diagnosis: p.diagnosis || '',
+      note: derivedNote,
     });
-    return () => unsubscribe();
-  }, []);
-
-  const resetForm = () => {
-    setPatientName('');
-    setAge('');
-    setRoom('');
-    setDoctor('');
-    setDiagnosis('');
-    setNote('');
-    setEditingRecord(null);
   };
 
-  const handleEdit = (record: CriticalPatient) => {
-    setEditingRecord(record);
-    setPatientName(record.patientName);
-    setAge(record.age);
-    setRoom(record.room);
-    setDoctor(record.doctor);
-    setDiagnosis(record.diagnosis);
-    setNote(record.note);
-    setShowForm(true);
+  useEffect(() => {
+    if (prefillPatient) {
+      setEditing(null);
+      draftIdRef.current = createDraftDocId('critical_patients');
+      setForm({
+        patientName: prefillPatient.patientName || '',
+        age: prefillPatient.age || '',
+        room: prefillPatient.room || '',
+        doctor: prefillPatient.doctor || '',
+        diagnosis: prefillPatient.diagnosis || '',
+        note: [
+          prefillPatient.bloodPressure ? `HA ${prefillPatient.bloodPressure}` : '',
+          prefillPatient.pulse ? `M ${prefillPatient.pulse}` : '',
+          prefillPatient.spo2 ? `SpO2 ${prefillPatient.spo2}%` : '',
+          prefillPatient.note || '',
+        ]
+          .filter(Boolean)
+          .join(' · '),
+      });
+      setShowModal(true);
+      clearPrefill();
+    }
+  }, [prefillPatient, clearPrefill]);
+
+  const filtered = useMemo(() => {
+    const q = search.trim().toLowerCase();
+    if (!q) return criticalPatients;
+    return criticalPatients.filter(
+      (p) =>
+        p.patientName?.toLowerCase().includes(q) ||
+        p.room?.toLowerCase().includes(q) ||
+        p.doctor?.toLowerCase().includes(q) ||
+        p.diagnosis?.toLowerCase().includes(q) ||
+        p.note?.toLowerCase().includes(q)
+    );
+  }, [criticalPatients, search]);
+
+  const openAdd = () => {
+    setEditing(null);
+    draftIdRef.current = createDraftDocId('critical_patients');
+    setForm({ patientName: '', age: '', room: '', doctor: '', diagnosis: '', note: '' });
+    setShowModal(true);
+  };
+
+  const openEdit = (p: CriticalPatient) => {
+    setEditing(p);
+    draftIdRef.current = p.id;
+    setForm({
+      patientName: p.patientName || '',
+      age: p.age || '',
+      room: p.room || '',
+      doctor: p.doctor || '',
+      diagnosis: p.diagnosis || '',
+      note: p.note || '',
+    });
+    setShowModal(true);
   };
 
   const handleSave = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (isSaving) return;
-    setIsSaving(true);
-
-    try {
-      const recordData = {
-        patientName,
-        age,
-        room,
-        doctor,
-        diagnosis,
-        note,
-        createdAt: editingRecord ? editingRecord.createdAt : new Date().toISOString()
-      };
-
-      if (editingRecord) {
-        await setDoc(doc(db, 'critical_patients', editingRecord.id), recordData);
-      } else {
-        const newDocRef = doc(collection(db, 'critical_patients'));
-        await setDoc(newDocRef, recordData);
+    if (!form.patientName.trim()) return;
+    await runWithLock(async () => {
+      setSaving(true);
+      try {
+        const targetId =
+          editing?.id || draftIdRef.current || createDraftDocId('critical_patients');
+        draftIdRef.current = targetId;
+        await saveCriticalPatient(form, editing, targetId);
+        showToast(editing ? 'Đã cập nhật bệnh nhân nặng.' : 'Đã thêm bệnh nhân nặng mới.');
+        setShowModal(false);
+      } catch (err) {
+        console.error(err);
+        showToast('Không thể lưu dữ liệu.', 'error');
+      } finally {
+        setSaving(false);
       }
-
-      setShowForm(false);
-      resetForm();
-    } catch (error) {
-      console.error("Error saving critical patient:", error);
-    } finally {
-      setIsSaving(false);
-    }
+    });
   };
 
-  const handleDelete = async (id: string) => {
-    try {
-      await deleteDoc(doc(db, 'critical_patients', id));
-      setDeleteConfirmId(null);
-    } catch (error) {
-      console.error("Error deleting critical patient:", error);
-    }
+  const handleDelete = (p: CriticalPatient) => {
+    confirmDelete({
+      title: 'Xóa bệnh nhân nặng?',
+      description: `Bệnh nhân “${p.patientName}” sẽ bị xóa khỏi danh sách theo dõi bệnh nặng. Thao tác này không thể hoàn tác.`,
+      onConfirm: async () => {
+        try {
+          await deleteCriticalPatient(p.id);
+          showToast('Đã xóa khỏi danh sách bệnh nhân nặng.');
+        } catch (err) {
+          console.error(err);
+          showToast('Không thể xóa bản ghi.', 'error');
+        }
+      },
+    });
   };
-
-  const filteredRecords = records.filter(r => 
-    r.patientName.toLowerCase().includes(searchTerm.toLowerCase()) ||
-    r.room.toLowerCase().includes(searchTerm.toLowerCase()) ||
-    r.diagnosis.toLowerCase().includes(searchTerm.toLowerCase())
-  );
 
   return (
-    <div className="min-h-screen bg-gray-50 dark:bg-gray-900 pb-20">
-      {/* Delete Confirmation Modal */}
-      {deleteConfirmId && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/50 backdrop-blur-sm">
-          <div className="bg-white dark:bg-gray-800 rounded-2xl p-6 max-w-sm w-full shadow-2xl animate-in zoom-in-95 duration-200">
-            <h3 className="text-lg font-bold text-gray-900 dark:text-white mb-2">Xác nhận xoá</h3>
-            <p className="text-gray-500 dark:text-gray-400 mb-6">
-              Bạn có chắc chắn muốn xoá bệnh nhân này khỏi danh sách bệnh nặng?
-            </p>
-            <div className="flex gap-3">
-              <button
-                onClick={() => setDeleteConfirmId(null)}
-                className="flex-1 py-2.5 bg-gray-100 dark:bg-gray-700 text-gray-700 dark:text-gray-200 rounded-xl font-bold hover:bg-gray-200 dark:hover:bg-gray-600 transition-colors"
+    <div className="space-y-5">
+      <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
+        <h2 className="text-xl font-bold text-slate-900 dark:text-slate-100 tabular-nums">
+          Bệnh nhân nặng ({criticalPatients.length})
+        </h2>
+
+        <button
+          type="button"
+          onClick={openAdd}
+          className="min-h-[42px] px-4 rounded-xl bg-rose-600 hover:bg-rose-700 text-white text-xs sm:text-sm font-semibold inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 self-start sm:self-auto"
+        >
+          <Plus className="w-4 h-4" />
+          <span>Thêm bệnh nhân nặng</span>
+        </button>
+      </div>
+
+      <div className="bg-white dark:bg-[#111325] border border-[#EAE6F6] dark:border-[#242640] rounded-2xl p-3.5">
+        <div className="relative">
+          <Search className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+          <input
+            type="text"
+            value={search}
+            onChange={(e) => setSearch(e.target.value)}
+            placeholder="Tìm theo họ tên, phòng, bác sĩ, chẩn đoán hoặc diễn biến..."
+            className="w-full h-10 pl-10 pr-4 rounded-xl border border-[#E5E0F5] dark:border-slate-700 bg-[#FAF8FF] dark:bg-slate-950 text-sm text-slate-900 dark:text-slate-100 focus:outline-none focus:border-violet-500"
+          />
+        </div>
+      </div>
+
+      {filtered.length === 0 ? (
+        <div className="bg-white dark:bg-[#111325] border border-[#EAE6F6] dark:border-[#242640] rounded-2xl p-10 text-center">
+          <AlertTriangle className="w-8 h-8 text-rose-300 dark:text-rose-800 mx-auto mb-2" />
+          <p className="text-sm font-medium text-slate-500 dark:text-slate-400">
+            Chưa có bệnh nhân nặng
+          </p>
+        </div>
+      ) : (
+        <div className="bg-white dark:bg-[#111325] border border-[#F5D0DA] dark:border-[#242640] rounded-2xl divide-y divide-[#F9E6EC] dark:divide-slate-800 overflow-hidden">
+          {filtered.map((p) => {
+            const latest = getLatestVitalsForPatient(p.patientName, p.room);
+            const dt = p.createdAt ? parseISO(p.createdAt) : null;
+            return (
+              <div
+                key={p.id}
+                className="p-5 flex flex-col lg:flex-row lg:items-center justify-between gap-4 hover:bg-[#FFF8FA] dark:hover:bg-slate-800/20 transition-colors"
               >
-                Huỷ
-              </button>
-              <button
-                onClick={() => handleDelete(deleteConfirmId)}
-                className="flex-1 py-2.5 bg-red-600 text-white rounded-xl font-bold hover:bg-red-700 transition-colors shadow-lg shadow-red-600/20"
-              >
-                Xoá
-              </button>
-            </div>
-          </div>
+                <div className="min-w-0 flex-1 space-y-1.5">
+                  <div className="flex flex-wrap items-baseline gap-x-2">
+                    <span className="text-base font-bold text-slate-900 dark:text-slate-100">
+                      {p.patientName}
+                    </span>
+                    <span className="text-xs text-slate-500 dark:text-slate-400 tabular-nums">
+                      {p.age ? `${p.age} tuổi · ` : ''}Phòng {p.room || '—'}
+                      {p.doctor ? ` · BS ${p.doctor}` : ''}
+                      {dt && !isNaN(dt.getTime()) ? ` · ${format(dt, 'dd/MM/yyyy HH:mm')}` : ''}
+                    </span>
+                  </div>
+                  <div className="text-sm font-medium text-slate-800 dark:text-slate-200">
+                    {p.diagnosis || 'Chưa ghi nhận chẩn đoán'}
+                  </div>
+                  {p.note && (
+                    <p className="text-xs sm:text-sm text-slate-600 dark:text-slate-400 leading-relaxed">
+                      {p.note}
+                    </p>
+                  )}
+                  {(latest.bloodPressure || latest.pulse || latest.spo2 || latest.bgLatest) && (
+                    <div className="pt-1 flex flex-wrap items-center gap-x-3 gap-y-1 font-mono text-xs tabular-nums text-slate-700 dark:text-slate-300">
+                      <span className="font-sans text-[11px] font-medium text-violet-600 dark:text-violet-400">
+                        Chỉ số gần nhất:
+                      </span>
+                      {latest.bloodPressure && <span>HA {latest.bloodPressure}</span>}
+                      {latest.pulse && <span>M {latest.pulse}</span>}
+                      {latest.temperature && <span>T° {latest.temperature}°C</span>}
+                      {latest.spo2 && <span>SpO2 {latest.spo2}%</span>}
+                      {latest.bgLatest && (
+                        <span>
+                          ĐH {latest.bgLatest.value} mmol/L ({latest.bgLatest.time})
+                        </span>
+                      )}
+                    </div>
+                  )}
+                </div>
+
+                <div className="flex items-center gap-2 shrink-0">
+                  <button
+                    type="button"
+                    onClick={() => openEdit(p)}
+                    className="h-9 px-3 rounded-lg border border-[#E5E0F5] dark:border-slate-700 text-xs font-semibold text-slate-700 dark:text-slate-200 hover:border-violet-500 hover:text-violet-600 dark:hover:text-violet-400 inline-flex items-center gap-1.5"
+                  >
+                    <Edit2 className="w-3.5 h-3.5" />
+                    <span>Sửa diễn biến</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => handleDelete(p)}
+                    className="h-9 w-9 rounded-lg border border-slate-200 dark:border-slate-700 text-slate-400 hover:text-red-600 inline-flex items-center justify-center"
+                    aria-label="Xóa"
+                  >
+                    <Trash2 className="w-4 h-4" />
+                  </button>
+                </div>
+              </div>
+            );
+          })}
         </div>
       )}
 
-      {/* Header */}
-      <div className="sticky top-0 z-30 bg-white dark:bg-gray-800 border-b border-gray-200 dark:border-gray-700 shadow-sm">
-        <div className="max-w-7xl mx-auto px-4 h-14 flex items-center justify-between">
-          <div className="flex items-center">
-            <button onClick={onBack} className="p-2 -ml-2 text-gray-500 hover:text-primary-600 transition-colors">
-              <ArrowLeft className="w-6 h-6" />
-            </button>
-            <h1 className="ml-2 text-lg font-bold text-gray-900 dark:text-white">Danh sách bệnh nặng</h1>
-          </div>
-          {!showForm && (
-            <button 
-              onClick={() => {
-                resetForm();
-                setShowForm(true);
-              }}
-              className="flex items-center px-3 py-1.5 bg-red-600 text-white rounded-lg shadow-sm hover:bg-red-700 transition-colors text-sm font-bold"
-            >
-              <Plus className="w-4 h-4 mr-1" />
-              Thêm mới
-            </button>
-          )}
-        </div>
-      </div>
-
-      <div className="max-w-3xl mx-auto px-4 py-6">
-        {showForm ? (
-          <div className="bg-white dark:bg-gray-800 rounded-2xl p-6 shadow-sm border border-gray-100 dark:border-gray-700 animate-in slide-in-from-bottom-4 duration-300">
-            <div className="flex items-center justify-between mb-6">
-              <h2 className="text-xl font-bold text-gray-900 dark:text-white">
-                {editingRecord ? 'Sửa thông tin bệnh nhân' : 'Thêm bệnh nhân nặng'}
-              </h2>
-              <button onClick={() => { setShowForm(false); resetForm(); }} className="text-gray-400 hover:text-gray-600">
-                <X className="w-6 h-6" />
+      {showModal && (
+        <div className="fixed inset-0 z-50 flex items-end sm:items-center justify-center sm:p-4">
+          <div
+            className="fixed inset-0 bg-slate-950/50 backdrop-blur-[2px]"
+            onClick={() => setShowModal(false)}
+          />
+          <div className="relative z-10 w-full sm:max-w-lg max-h-[90dvh] bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-t-3xl sm:rounded-2xl flex flex-col overflow-hidden">
+            <div className="px-4 sm:px-5 py-2.5 sm:py-3.5 border-b border-slate-200 dark:border-slate-800 flex items-center justify-between shrink-0">
+              <h3 className="text-sm sm:text-base font-bold text-slate-900 dark:text-slate-100">
+                {editing ? 'Cập nhật bệnh nhân nặng' : 'Thêm bệnh nhân nặng mới'}
+              </h3>
+              <button
+                type="button"
+                onClick={() => setShowModal(false)}
+                className="p-1 text-slate-400 hover:text-slate-700 dark:hover:text-slate-200"
+              >
+                <X className="w-5 h-5" />
               </button>
             </div>
 
-            <form onSubmit={handleSave} className="space-y-4">
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+            <form onSubmit={handleSave} className="flex-1 min-h-0 flex flex-col overflow-hidden">
+              <div className="p-3.5 sm:p-5 overflow-y-auto space-y-2.5 sm:space-y-3.5 flex-1 min-h-0">
+                {!editing && (
+                  <QuickPatientPicker
+                    source="present"
+                    label="Chọn từ bệnh nhân hiện có"
+                    onSelect={applyPrefill}
+                  />
+                )}
+
+                <div className="grid grid-cols-12 gap-2 sm:gap-3">
+                  <div className="col-span-9 sm:col-span-8">
+                    <label className="block text-[11px] sm:text-xs font-medium text-slate-600 dark:text-slate-400 mb-1">
+                      Họ tên bệnh nhân *
+                    </label>
+                    <PatientNameAutocomplete
+                      required
+                      value={form.patientName}
+                      onChange={(val) => setForm((prev) => ({ ...prev, patientName: val }))}
+                      onSelectPatient={applyPrefill}
+                      openOnFocus={!editing}
+                      className="w-full h-9 sm:h-10 px-3 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 text-sm text-slate-900 dark:text-slate-100 focus:outline-none focus:border-violet-500"
+                    />
+                  </div>
+                  <div className="col-span-3 sm:col-span-4">
+                    <label className="block text-[11px] sm:text-xs font-medium text-slate-600 dark:text-slate-400 mb-1">
+                      Tuổi
+                    </label>
+                    <AutoExpandField
+                      value={form.age}
+                      onChange={(e) => setForm({ ...form, age: e.target.value })}
+                      className="w-full h-9 sm:h-10 px-2.5 sm:px-3 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 text-sm font-mono text-slate-900 dark:text-slate-100 focus:outline-none focus:border-violet-500"
+                    />
+                  </div>
+                </div>
+
+                <div className="grid grid-cols-2 gap-2 sm:gap-3">
+                  <div>
+                    <label className="block text-[11px] sm:text-xs font-medium text-slate-600 dark:text-slate-400 mb-1">
+                      Số phòng
+                    </label>
+                    <AutoExpandField
+                      value={form.room}
+                      onChange={(e) => setForm({ ...form, room: e.target.value })}
+                      className="w-full h-9 sm:h-10 px-3 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 text-sm font-mono text-slate-900 dark:text-slate-100 focus:outline-none focus:border-violet-500"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-[11px] sm:text-xs font-medium text-slate-600 dark:text-slate-400 mb-1">
+                      Bác sĩ phụ trách
+                    </label>
+                    <AutoExpandField
+                      value={form.doctor}
+                      onChange={(e) => setForm({ ...form, doctor: e.target.value })}
+                      className="w-full h-9 sm:h-10 px-3 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 text-sm text-slate-900 dark:text-slate-100 focus:outline-none focus:border-violet-500"
+                    />
+                  </div>
+                </div>
+
                 <div>
-                  <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">Tên bệnh nhân</label>
-                  <input
-                    type="text"
-                    required
-                    value={patientName}
-                    onChange={(e) => setPatientName(e.target.value)}
-                    className="w-full px-4 py-2 bg-gray-50 dark:bg-gray-900 border border-gray-200 dark:border-gray-700 rounded-xl focus:ring-2 focus:ring-red-500 outline-none"
-                    placeholder="Nguyễn Văn A"
+                  <label className="block text-[11px] sm:text-xs font-medium text-slate-600 dark:text-slate-400 mb-1">
+                    Chẩn đoán
+                  </label>
+                  <AutoExpandField
+                    allowNewlines
+                    value={form.diagnosis}
+                    onChange={(e) => setForm({ ...form, diagnosis: e.target.value })}
+                    className="w-full h-9 sm:h-10 px-3 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 text-sm text-slate-900 dark:text-slate-100 focus:outline-none focus:border-violet-500"
                   />
                 </div>
-                <div className="grid grid-cols-2 gap-4">
-                  <div>
-                    <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">Tuổi</label>
-                    <input
-                      type="text"
-                      required
-                      value={age}
-                      onChange={(e) => setAge(e.target.value)}
-                      className="w-full px-4 py-2 bg-gray-50 dark:bg-gray-900 border border-gray-200 dark:border-gray-700 rounded-xl focus:ring-2 focus:ring-red-500 outline-none"
-                      placeholder="72"
-                    />
-                  </div>
-                  <div>
-                    <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">Phòng</label>
-                    <input
-                      type="text"
-                      required
-                      value={room}
-                      onChange={(e) => setRoom(e.target.value)}
-                      className="w-full px-4 py-2 bg-gray-50 dark:bg-gray-900 border border-gray-200 dark:border-gray-700 rounded-xl focus:ring-2 focus:ring-red-500 outline-none"
-                      placeholder="P302"
-                    />
-                  </div>
+
+                <div>
+                  <label className="block text-[11px] sm:text-xs font-medium text-slate-600 dark:text-slate-400 mb-1">
+                    Diễn biến / Ghi chú
+                  </label>
+                  <AutoExpandField
+                    collapsedRows={2}
+                    allowNewlines
+                    value={form.note}
+                    onChange={(e) => setForm({ ...form, note: e.target.value })}
+                    className="w-full p-2.5 sm:p-3 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 text-sm text-slate-900 dark:text-slate-100 focus:outline-none focus:border-violet-500"
+                  />
                 </div>
               </div>
 
-              <div>
-                <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">Bác sĩ điều trị</label>
-                <input
-                  type="text"
-                  required
-                  value={doctor}
-                  onChange={(e) => setDoctor(e.target.value)}
-                  className="w-full px-4 py-2 bg-gray-50 dark:bg-gray-900 border border-gray-200 dark:border-gray-700 rounded-xl focus:ring-2 focus:ring-red-500 outline-none"
-                  placeholder="BS Trung"
-                />
+              <div className="px-4 sm:px-5 py-2.5 sm:py-3 border-t border-slate-100 dark:border-slate-800 bg-white dark:bg-slate-900 flex justify-end gap-2 shrink-0 pb-safe">
+                <button
+                  type="button"
+                  onClick={() => setShowModal(false)}
+                  className="h-9 sm:h-10 px-4 rounded-xl text-sm font-medium text-slate-600 dark:text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800"
+                >
+                  Hủy
+                </button>
+                <button
+                  type="submit"
+                  disabled={saving}
+                  className="h-9 sm:h-10 px-5 rounded-xl bg-violet-600 hover:bg-violet-700 dark:bg-violet-500 dark:hover:bg-violet-400 text-white text-sm font-semibold disabled:opacity-50"
+                >
+                  {saving ? 'Đang lưu...' : 'Lưu thông tin'}
+                </button>
               </div>
-
-              <div>
-                <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">Chẩn đoán</label>
-                <input
-                  type="text"
-                  required
-                  value={diagnosis}
-                  onChange={(e) => setDiagnosis(e.target.value)}
-                  className="w-full px-4 py-2 bg-gray-50 dark:bg-gray-900 border border-gray-200 dark:border-gray-700 rounded-xl focus:ring-2 focus:ring-red-500 outline-none"
-                  placeholder="Suy tim cấp"
-                />
-              </div>
-
-              <div>
-                <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">Ghi chú</label>
-                <textarea
-                  value={note}
-                  onChange={(e) => setNote(e.target.value)}
-                  className="w-full px-4 py-2 bg-gray-50 dark:bg-gray-900 border border-gray-200 dark:border-gray-700 rounded-xl focus:ring-2 focus:ring-red-500 outline-none h-24 resize-none"
-                  placeholder="SpO2 dao động, cần theo dõi sát..."
-                />
-              </div>
-
-              <button
-                type="submit"
-                disabled={isSaving}
-                className="w-full py-3.5 bg-red-600 text-white rounded-xl font-bold shadow-lg hover:bg-red-700 transition-all active:scale-95 disabled:opacity-50 flex items-center justify-center"
-              >
-                <Save className="w-5 h-5 mr-2" />
-                {isSaving ? 'Đang lưu...' : 'Lưu thông tin'}
-              </button>
             </form>
           </div>
-        ) : (
-          <div className="space-y-6">
-            {/* Search */}
-            <div className="relative">
-              <Search className="absolute left-4 top-1/2 -translate-y-1/2 w-5 h-5 text-gray-400" />
-              <input
-                type="text"
-                placeholder="Tìm tên BN, phòng, chẩn đoán..."
-                value={searchTerm}
-                onChange={(e) => setSearchTerm(e.target.value)}
-                className="w-full pl-12 pr-4 py-3 bg-white dark:bg-gray-800 border border-gray-200 dark:border-gray-700 rounded-2xl shadow-sm focus:ring-2 focus:ring-red-500 outline-none transition-all"
-              />
-            </div>
-
-            {/* List */}
-            <div className="space-y-4">
-              {filteredRecords.length === 0 ? (
-                <div className="text-center py-12 bg-white dark:bg-gray-800 rounded-2xl border border-gray-100 dark:border-gray-700">
-                  <AlertCircle className="w-12 h-12 text-gray-200 dark:text-gray-700 mx-auto mb-3" />
-                  <p className="text-gray-500 dark:text-gray-400">Chưa có bệnh nhân nặng cần theo dõi</p>
-                </div>
-              ) : (
-                filteredRecords.map((record) => (
-                  <div key={record.id} className="bg-white dark:bg-gray-800 rounded-2xl p-4 shadow-sm border-l-4 border-l-red-600 border-gray-100 dark:border-gray-700 hover:shadow-md transition-all">
-                    <div className="flex justify-between items-start mb-3">
-                      <div className="flex-1 min-w-0">
-                        <h3 className="text-lg font-bold text-gray-900 dark:text-white flex items-center flex-wrap gap-2">
-                          {record.patientName}
-                          <span className="text-sm font-normal text-gray-500 dark:text-gray-400 bg-gray-100 dark:bg-gray-700 px-2 py-0.5 rounded-full">
-                            {record.age} tuổi
-                          </span>
-                          <span className="text-sm font-bold text-red-600 dark:text-red-400 bg-red-50 dark:bg-red-900/20 px-2 py-0.5 rounded-full">
-                            {record.room}
-                          </span>
-                        </h3>
-                      </div>
-                      <div className="flex items-center gap-1 ml-2">
-                        <button 
-                          onClick={() => handleEdit(record)}
-                          className="p-2 text-gray-400 hover:text-blue-600 hover:bg-blue-50 dark:hover:bg-blue-900/20 rounded-lg transition-colors"
-                          title="Sửa"
-                        >
-                          <Edit2 className="w-4 h-4" />
-                        </button>
-                        <button 
-                          onClick={() => setDeleteConfirmId(record.id)}
-                          className="p-2 text-gray-400 hover:text-red-600 hover:bg-red-50 dark:hover:bg-red-900/20 rounded-lg transition-colors"
-                          title="Xoá"
-                        >
-                          <Trash2 className="w-4 h-4" />
-                        </button>
-                      </div>
-                    </div>
-
-                    <div className="space-y-2 text-sm">
-                      <div className="flex items-start gap-2">
-                        <Stethoscope className="w-4 h-4 text-gray-400 mt-0.5 flex-shrink-0" />
-                        <p className="text-gray-600 dark:text-gray-300">
-                          <span className="font-medium">BS điều trị:</span> {record.doctor}
-                        </p>
-                      </div>
-                      <div className="flex items-start gap-2">
-                        <FileText className="w-4 h-4 text-gray-400 mt-0.5 flex-shrink-0" />
-                        <p className="text-gray-600 dark:text-gray-300">
-                          <span className="font-medium">Chẩn đoán:</span> {record.diagnosis}
-                        </p>
-                      </div>
-                      {record.note && (
-                        <div className="mt-3 p-3 bg-gray-50 dark:bg-gray-900/50 rounded-xl border border-gray-100 dark:border-gray-700">
-                          <p className="text-gray-500 dark:text-gray-400 italic">
-                            <span className="font-bold not-italic text-gray-700 dark:text-gray-300">Ghi chú:</span> {record.note}
-                          </p>
-                        </div>
-                      )}
-                    </div>
-                  </div>
-                ))
-              )}
-            </div>
-          </div>
-        )}
-      </div>
+        </div>
+      )}
     </div>
   );
 }

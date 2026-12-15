@@ -1,17 +1,27 @@
 {
-  "name": "Quản lý khoa Nội",
+  "name": "Khoa Nội Tổng Hợp — BV Hữu Nghị Đa Khoa Nghệ An Giai Đoạn 2",
   "short_name": "Khoa Nội",
-  "description": "Ứng dụng quản lý khoa nội bệnh viện",
   "start_url": "/",
   "display": "standalone",
   "background_color": "#ffffff",
-  "theme_color": "#1e7b44",
+  "theme_color": "#147A3E",
   "icons": [
     {
-      "src": "/logo.svg",
-      "sizes": "any",
-      "type": "image/svg+xml",
+      "src": "/app-logo-192.png",
+      "sizes": "192x192",
+      "type": "image/png",
       "purpose": "any maskable"
+    },
+    {
+      "src": "/app-logo-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any maskable"
+    },
+    {
+      "src": "/app-logo.svg",
+      "sizes": "any",
+      "type": "image/svg+xml"
     }
   ]
 }
