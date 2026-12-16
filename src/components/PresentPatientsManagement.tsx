@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { collection, doc, onSnapshot, query, setDoc, where, writeBatch } from 'firebase/firestore';
+import { collection, doc, limit, onSnapshot, query, setDoc, where, writeBatch } from 'firebase/firestore';
 import { addDays, format, parseISO } from 'date-fns';
 import {
   Plus,
@@ -55,6 +55,7 @@ export default function PresentPatientsManagement() {
     undoPresentPatientDischarge,
     deletePresentPatient,
     syncNewPatientsToPresent,
+    resolvePatientDoctor,
     navigateTo,
   } = useWardData();
   const { showToast } = useToast();
@@ -122,6 +123,7 @@ export default function PresentPatientsManagement() {
     disposition: PresentDisposition;
     scheduledAt: string;
     note: string;
+    doctor: string;
     transferAt: string;
     transferTo: string;
     diagnosis: string;
@@ -130,6 +132,7 @@ export default function PresentPatientsManagement() {
     disposition: 'discharge',
     scheduledAt: `${format(addDays(new Date(), 1), 'yyyy-MM-dd')}T08:30`,
     note: '',
+    doctor: '',
     transferAt: format(new Date(), "yyyy-MM-dd'T'HH:mm"),
     transferTo: '',
     diagnosis: '',
@@ -174,8 +177,8 @@ export default function PresentPatientsManagement() {
 
     const q =
       matchingBgIds.length === 1
-        ? query(collection(db, 'bg_records'), where('patientId', '==', matchingBgIds[0]))
-        : query(collection(db, 'bg_records'), where('patientId', 'in', matchingBgIds.slice(0, 10)));
+        ? query(collection(db, 'bg_records'), where('patientId', '==', matchingBgIds[0]), limit(100))
+        : query(collection(db, 'bg_records'), where('patientId', 'in', matchingBgIds.slice(0, 10)), limit(150));
 
     const unsub = onSnapshot(
       q,
@@ -397,10 +400,12 @@ export default function PresentPatientsManagement() {
 
   const openDischargeModal = (p: PresentPatient) => {
     setDischargeTarget(p);
+    const existingDoctor = (p.doctor || '').trim() || resolvePatientDoctor(p.patientName, p.room);
     setDischargeForm({
       disposition: 'discharge',
       scheduledAt: `${format(addDays(new Date(), 1), 'yyyy-MM-dd')}T08:30`,
       note: '',
+      doctor: existingDoctor,
       transferAt: format(new Date(), "yyyy-MM-dd'T'HH:mm"),
       transferTo: '',
       diagnosis: p.diagnosis || '',
@@ -427,6 +432,7 @@ export default function PresentPatientsManagement() {
         if (isTransfer) {
           await markPresentPatientDischarged(dischargeTarget, {
             disposition: dischargeForm.disposition,
+            doctor: dischargeForm.doctor,
             transferAt: dischargeForm.transferAt,
             transferTo: dischargeForm.transferTo,
             diagnosis: dischargeForm.diagnosis,
@@ -440,6 +446,7 @@ export default function PresentPatientsManagement() {
         } else {
           await markPresentPatientDischarged(dischargeTarget, {
             disposition: 'discharge',
+            doctor: dischargeForm.doctor,
             scheduledAt: dischargeForm.scheduledAt,
             note: dischargeForm.note,
           });
@@ -1436,6 +1443,20 @@ export default function PresentPatientsManagement() {
                       );
                     })}
                   </div>
+                </div>
+
+                <div>
+                  <label className="block text-[11px] sm:text-xs font-medium text-slate-600 dark:text-slate-400 mb-1">
+                    Bác sĩ điều trị
+                  </label>
+                  <AutoExpandField
+                    value={dischargeForm.doctor}
+                    onChange={(e) =>
+                      setDischargeForm((prev) => ({ ...prev, doctor: e.target.value }))
+                    }
+                    placeholder="BS điều trị (VD: BS Hùng)"
+                    className="w-full h-9 sm:h-10 px-3 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 text-sm text-slate-900 dark:text-slate-100"
+                  />
                 </div>
 
                 {dischargeForm.disposition === 'discharge' ? (

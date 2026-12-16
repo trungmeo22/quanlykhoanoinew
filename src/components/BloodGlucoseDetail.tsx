@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { collection, deleteDoc, doc, onSnapshot, query, setDoc, where } from 'firebase/firestore';
+import { collection, deleteDoc, doc, limit, onSnapshot, query, setDoc, where } from 'firebase/firestore';
 import { format, parseISO } from 'date-fns';
 import {
   ArrowLeft,
@@ -99,7 +99,7 @@ export default function BloodGlucoseDetail({ patient, onBack }: BloodGlucoseDeta
   const timeInputRef = useRef<HTMLSelectElement>(null);
 
   useEffect(() => {
-    const q = query(collection(db, 'bg_records'), where('patientId', '==', patient.id));
+    const q = query(collection(db, 'bg_records'), where('patientId', '==', patient.id), limit(150));
     const unsub = onSnapshot(
       q,
       (snap) => {

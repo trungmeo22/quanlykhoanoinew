@@ -247,6 +247,7 @@ export interface DischargeRecord {
   id: string;
   patientName: string;
   room: string;
+  doctor?: string;
   note: string;
   date: string; // YYYY-MM-DD
   dischargeTime?: string; // HH:mm

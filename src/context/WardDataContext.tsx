@@ -5,7 +5,9 @@ import {
   deleteDoc,
   deleteField,
   doc,
+  getDoc,
   getDocs,
+  limit,
   onSnapshot,
   orderBy,
   query,
@@ -15,6 +17,7 @@ import {
 } from 'firebase/firestore';
 import { addDays, format, parseISO } from 'date-fns';
 import { auth, db, handleFirestoreError, OperationType } from '../firebase';
+import { useToast } from './ToastContext';
 import {
   BGPatient,
   BGRecord,
@@ -142,6 +145,7 @@ interface WardDataContextValue {
     timeLabel?: string;
     bgLatest?: { value: number; time: string };
   };
+  resolvePatientDoctor: (patientName: string, room?: string) => string;
 
   // Shared mutations
   saveNewVitalRecord: (record: NewVitalSignRecord) => Promise<void>;
@@ -167,6 +171,7 @@ interface WardDataContextValue {
       disposition?: PresentDisposition;
       scheduledAt?: string;
       note?: string;
+      doctor?: string;
       transferAt?: string;
       transferTo?: string;
       diagnosis?: string;
@@ -194,6 +199,7 @@ interface WardDataContextValue {
 const WardDataContext = createContext<WardDataContextValue | undefined>(undefined);
 
 export function WardDataProvider({ children }: { children: React.ReactNode }) {
+  const { showToast } = useToast();
   const [isAuthReady, setIsAuthReady] = useState(false);
   const [loadingCore, setLoadingCore] = useState(true);
 
@@ -207,6 +213,28 @@ export function WardDataProvider({ children }: { children: React.ReactNode }) {
   const [presentLoaded, setPresentLoaded] = useState(false);
   const purgingIdsRef = useRef<Set<string>>(new Set());
   const autoSyncedNvIdsRef = useRef<Set<string>>(new Set());
+  const errorReportsLoadedRef = useRef(false);
+  const statsReportsLoadedRef = useRef(false);
+  const quotaToastShownRef = useRef(false);
+
+  const handleListenerError = useCallback(
+    (label: string, err: unknown) => {
+      console.error(`Firestore ${label} error:`, err);
+      const msg = err instanceof Error ? err.message : String(err);
+      const code = (err as { code?: string })?.code || '';
+      if (
+        !quotaToastShownRef.current &&
+        (code === 'resource-exhausted' || msg.includes('Quota') || msg.includes('quota'))
+      ) {
+        quotaToastShownRef.current = true;
+        showToast(
+          'Cơ sở dữ liệu đã vượt hạn mức đọc miễn phí trong ngày. Dữ liệu sẽ khôi phục khi hạn mức đặt lại hoặc nâng cấp Firestore.',
+          'error'
+        );
+      }
+    },
+    [showToast]
+  );
 
   useEffect(() => {
     const timer = window.setInterval(() => {
@@ -242,6 +270,9 @@ export function WardDataProvider({ children }: { children: React.ReactNode }) {
         setNewVitalsLoaded(false);
         setPresentLoaded(false);
         autoSyncedNvIdsRef.current.clear();
+        errorReportsLoadedRef.current = false;
+        statsReportsLoadedRef.current = false;
+        quotaToastShownRef.current = false;
         setNewVitals([]);
         setRawPresentPatients([]);
         setCriticalPatients([]);
@@ -275,6 +306,7 @@ export function WardDataProvider({ children }: { children: React.ReactNode }) {
 
   useEffect(() => {
     if (!isAuthReady) return;
+    let cancelled = false;
     setLoadingCore(true);
 
     const unsubs: (() => void)[] = [];
@@ -287,7 +319,7 @@ export function WardDataProvider({ children }: { children: React.ReactNode }) {
     // 1. new_vs_records (DHST mới = Bệnh nhân mới)
     unsubs.push(
       onSnapshot(
-        query(collection(db, 'new_vs_records'), orderBy('datetime', 'desc')),
+        query(collection(db, 'new_vs_records'), orderBy('datetime', 'desc'), limit(60)),
         (snap) => {
           setNewVitals(
             snap.docs.map((d) => ({ ...(d.data() as NewVitalSignRecord), id: d.id }))
@@ -296,8 +328,7 @@ export function WardDataProvider({ children }: { children: React.ReactNode }) {
           markCoreLoaded();
         },
         (err) => {
-          console.error('Firestore new_vs_records error:', err);
-          setNewVitalsLoaded(true);
+          handleListenerError('new_vs_records', err);
           markCoreLoaded();
         }
       )
@@ -306,7 +337,7 @@ export function WardDataProvider({ children }: { children: React.ReactNode }) {
     // 2. critical_patients (Bệnh nhân nặng - real-time on Dashboard)
     unsubs.push(
       onSnapshot(
-        query(collection(db, 'critical_patients'), orderBy('createdAt', 'desc')),
+        query(collection(db, 'critical_patients'), orderBy('createdAt', 'desc'), limit(40)),
         (snap) => {
           setCriticalPatients(
             snap.docs.map((d) => ({ ...(d.data() as CriticalPatient), id: d.id }))
@@ -314,7 +345,7 @@ export function WardDataProvider({ children }: { children: React.ReactNode }) {
           markCoreLoaded();
         },
         (err) => {
-          console.error('Firestore critical_patients error:', err);
+          handleListenerError('critical_patients', err);
           markCoreLoaded();
         }
       )
@@ -323,7 +354,7 @@ export function WardDataProvider({ children }: { children: React.ReactNode }) {
     // 3. holter_records (HA & ECG)
     unsubs.push(
       onSnapshot(
-        collection(db, 'holter_records'),
+        query(collection(db, 'holter_records'), limit(100)),
         (snap) => {
           setHolterRecords(
             snap.docs.map((d) => ({ ...(d.data() as HolterRecord), id: d.id }))
@@ -331,33 +362,33 @@ export function WardDataProvider({ children }: { children: React.ReactNode }) {
           markCoreLoaded();
         },
         (err) => {
-          console.error('Firestore holter_records error:', err);
+          handleListenerError('holter_records', err);
           markCoreLoaded();
         }
       )
     );
 
-    // 4. daily_vital_signs
+    // 4. daily_vital_signs (bounded recent records to avoid reading entire multi-month history)
     unsubs.push(
       onSnapshot(
-        query(collection(db, 'daily_vital_signs'), orderBy('timestamp', 'desc')),
+        query(collection(db, 'daily_vital_signs'), orderBy('timestamp', 'desc'), limit(100)),
         (snap) => {
           setDailyVitals(
             snap.docs.map((d) => ({ ...(d.data() as DailyVitalSign), id: d.id }))
           );
         },
-        (err) => console.error('Firestore daily_vital_signs error:', err)
+        (err) => handleListenerError('daily_vital_signs', err)
       )
     );
 
     // 5. bg_patients
     unsubs.push(
       onSnapshot(
-        query(collection(db, 'bg_patients'), orderBy('createdAt', 'desc')),
+        query(collection(db, 'bg_patients'), orderBy('createdAt', 'desc'), limit(100)),
         (snap) => {
           setBgPatients(snap.docs.map((d) => ({ ...(d.data() as BGPatient), id: d.id })));
         },
-        (err) => console.error('Firestore bg_patients error:', err)
+        (err) => handleListenerError('bg_patients', err)
       )
     );
 
@@ -365,18 +396,18 @@ export function WardDataProvider({ children }: { children: React.ReactNode }) {
     const todayStr = format(new Date(), 'yyyy-MM-dd');
     unsubs.push(
       onSnapshot(
-        query(collection(db, 'bg_records'), where('date', '==', todayStr)),
+        query(collection(db, 'bg_records'), where('date', '==', todayStr), limit(150)),
         (snap) => {
           setBgRecordsToday(snap.docs.map((d) => ({ ...(d.data() as BGRecord), id: d.id })));
         },
-        (err) => console.error('Firestore bg_records error:', err)
+        (err) => handleListenerError('bg_records', err)
       )
     );
 
-    // 7. duty_reports
+    // 7. duty_reports (bounded recent 35 reports)
     unsubs.push(
       onSnapshot(
-        collection(db, 'duty_reports'),
+        query(collection(db, 'duty_reports'), orderBy('createdAt', 'desc'), limit(35)),
         (snap) => {
           const toSortKey = (d: Partial<DutyReport>) => {
             const raw = (d.date || '').trim();
@@ -397,101 +428,77 @@ export function WardDataProvider({ children }: { children: React.ReactNode }) {
             });
           setDutyReports(list);
         },
-        (err) => console.error('Firestore duty_reports error:', err)
+        (err) => handleListenerError('duty_reports', err)
       )
     );
 
     // 8. weekly_tasks
     unsubs.push(
       onSnapshot(
-        query(collection(db, 'weekly_tasks'), orderBy('deadline', 'asc')),
+        query(collection(db, 'weekly_tasks'), orderBy('deadline', 'desc'), limit(40)),
         (snap) => {
-          setWeeklyTasks(snap.docs.map((d) => ({ ...(d.data() as WeeklyTask), id: d.id })));
+          const list = snap.docs
+            .map((d) => ({ ...(d.data() as WeeklyTask), id: d.id }))
+            .sort((a, b) => (a.deadline || '').localeCompare(b.deadline || ''));
+          setWeeklyTasks(list);
         },
-        (err) => console.error('Firestore weekly_tasks error:', err)
+        (err) => handleListenerError('weekly_tasks', err)
       )
     );
 
     // 9. consultations
     unsubs.push(
       onSnapshot(
-        query(collection(db, 'consultations'), orderBy('date', 'desc')),
+        query(collection(db, 'consultations'), orderBy('date', 'desc'), limit(40)),
         (snap) => {
           setConsultations(
             snap.docs.map((d) => ({ ...(d.data() as Consultation), id: d.id }))
           );
         },
-        (err) => console.error('Firestore consultations error:', err)
+        (err) => handleListenerError('consultations', err)
       )
     );
 
     // 10. discharge_records
     unsubs.push(
       onSnapshot(
-        query(collection(db, 'discharge_records'), orderBy('createdAt', 'desc')),
+        query(collection(db, 'discharge_records'), orderBy('createdAt', 'desc'), limit(60)),
         (snap) => {
           setDischarges(
             snap.docs.map((d) => ({ ...(d.data() as DischargeRecord), id: d.id }))
           );
         },
-        (err) => console.error('Firestore discharge_records error:', err)
+        (err) => handleListenerError('discharge_records', err)
       )
     );
 
     // 11. delayed_test_records
     unsubs.push(
       onSnapshot(
-        query(collection(db, 'delayed_test_records'), orderBy('createdAt', 'desc')),
+        query(collection(db, 'delayed_test_records'), orderBy('createdAt', 'desc'), limit(40)),
         (snap) => {
           setDelayedTests(
             snap.docs.map((d) => ({ ...(d.data() as DelayedTestRecord), id: d.id }))
           );
         },
-        (err) => console.error('Firestore delayed_test_records error:', err)
+        (err) => handleListenerError('delayed_test_records', err)
       )
     );
 
-    // 12. daily_statistics_reports
-    unsubs.push(
-      onSnapshot(
-        query(collection(db, 'daily_statistics_reports'), orderBy('date', 'asc')),
-        (snap) => {
-          setStatsReports(
-            snap.docs.map((d) => ({ ...(d.data() as DailyStatisticsReport), id: d.id }))
-          );
-        },
-        (err) => console.error('Firestore daily_statistics_reports error:', err)
-      )
-    );
+    // 12. productivity_targets/targets (one-time read instead of persistent listener)
+    getDoc(doc(db, 'productivity_targets', 'targets'))
+      .then((snap) => {
+        if (cancelled) return;
+        if (snap.exists()) {
+          setTargets({ ...DEFAULT_TARGETS, ...(snap.data() as ProductivityTargets) });
+        }
+      })
+      .catch((err) => handleListenerError('productivity_targets', err));
 
-    // 13. productivity_targets/targets
+    // 13. present_patients (Danh sách bệnh hiện diện trong khoa - no orderBy so docs without createdAt are never skipped)
     unsubs.push(
       onSnapshot(
-        doc(db, 'productivity_targets', 'targets'),
-        (snap) => {
-          if (snap.exists()) {
-            setTargets({ ...DEFAULT_TARGETS, ...(snap.data() as ProductivityTargets) });
-          }
-        },
-        (err) => console.error('Firestore productivity_targets error:', err)
-      )
-    );
-
-    // 14. error_reports
-    unsubs.push(
-      onSnapshot(
-        query(collection(db, 'error_reports'), orderBy('created_at', 'desc')),
-        (snap) => {
-          setErrorReports(snap.docs.map((d) => ({ ...(d.data() as ErrorReport), id: d.id })));
-        },
-        (err) => console.error('Firestore error_reports error:', err)
-      )
-    );
-
-    // 15. present_patients (Danh sách bệnh hiện diện trong khoa)
-    unsubs.push(
-      onSnapshot(
-        query(collection(db, 'present_patients'), orderBy('createdAt', 'desc')),
+        query(collection(db, 'present_patients'), limit(300)),
         (snap) => {
           setRawPresentPatients(
             snap.docs.map((d) => ({ ...(d.data() as PresentPatient), id: d.id }))
@@ -499,14 +506,52 @@ export function WardDataProvider({ children }: { children: React.ReactNode }) {
           setPresentLoaded(true);
         },
         (err) => {
-          console.error('Firestore present_patients error:', err);
-          setPresentLoaded(true);
+          handleListenerError('present_patients', err);
+          setPresentLoaded(false);
         }
       )
     );
 
-    return () => unsubs.forEach((u) => u());
-  }, [isAuthReady]);
+    return () => {
+      cancelled = true;
+      unsubs.forEach((u) => u());
+    };
+  }, [isAuthReady, handleListenerError]);
+
+  // Lazy-load daily_statistics_reports only when opening the productivity view
+  useEffect(() => {
+    if (!isAuthReady || currentView !== 'productivity' || statsReportsLoadedRef.current) return;
+    let cancelled = false;
+    getDocs(query(collection(db, 'daily_statistics_reports'), orderBy('date', 'desc'), limit(60)))
+      .then((snap) => {
+        if (cancelled) return;
+        statsReportsLoadedRef.current = true;
+        const list = snap.docs
+          .map((d) => ({ ...(d.data() as DailyStatisticsReport), id: d.id }))
+          .sort((a, b) => (a.date || '').localeCompare(b.date || ''));
+        setStatsReports(list);
+      })
+      .catch((err) => handleListenerError('daily_statistics_reports', err));
+    return () => {
+      cancelled = true;
+    };
+  }, [isAuthReady, currentView, handleListenerError]);
+
+  // Lazy-load error_reports only when opening the error_report view
+  useEffect(() => {
+    if (!isAuthReady || currentView !== 'error_report' || errorReportsLoadedRef.current) return;
+    let cancelled = false;
+    getDocs(query(collection(db, 'error_reports'), orderBy('created_at', 'desc'), limit(60)))
+      .then((snap) => {
+        if (cancelled) return;
+        errorReportsLoadedRef.current = true;
+        setErrorReports(snap.docs.map((d) => ({ ...(d.data() as ErrorReport), id: d.id })));
+      })
+      .catch((err) => handleListenerError('error_reports', err));
+    return () => {
+      cancelled = true;
+    };
+  }, [isAuthReady, currentView, handleListenerError]);
 
   // Auto-purge discharged patients whose 08:00 next-day cutoff has passed
   useEffect(() => {
@@ -688,6 +733,40 @@ export function WardDataProvider({ children }: { children: React.ReactNode }) {
     [dailyVitals, newVitals, bgPatients, bgRecordsToday]
   );
 
+  const resolvePatientDoctor = useCallback(
+    (patientName: string, room?: string): string => {
+      const targetNorm = normalizeName(patientName);
+      if (!targetNorm) return '';
+      const targetRoom = (room || '').trim().toLowerCase();
+
+      const pickFromList = <T extends { doctor?: string; room?: string }>(
+        items: T[],
+        getName: (item: T) => string | undefined
+      ): string => {
+        const matches = items.filter(
+          (item) => normalizeName(getName(item)) === targetNorm && Boolean(item.doctor?.trim())
+        );
+        if (matches.length === 0) return '';
+        if (targetRoom) {
+          const roomMatch = matches.find(
+            (item) => (item.room || '').trim().toLowerCase() === targetRoom
+          );
+          if (roomMatch?.doctor?.trim()) return roomMatch.doctor.trim();
+        }
+        return matches[0].doctor?.trim() || '';
+      };
+
+      return (
+        pickFromList(presentPatients, (p) => p.patientName) ||
+        pickFromList(newVitals, (v) => v.patientName) ||
+        pickFromList(bgPatients, (b) => b.name) ||
+        pickFromList(criticalPatients, (c) => c.patientName) ||
+        ''
+      );
+    },
+    [presentPatients, newVitals, bgPatients, criticalPatients]
+  );
+
   const navigateTo = useCallback((view: ViewKey) => {
     setCurrentView(view);
   }, []);
@@ -846,6 +925,7 @@ export function WardDataProvider({ children }: { children: React.ReactNode }) {
       disposition?: PresentDisposition;
       scheduledAt?: string;
       note?: string;
+      doctor?: string;
       transferAt?: string;
       transferTo?: string;
       diagnosis?: string;
@@ -855,6 +935,11 @@ export function WardDataProvider({ children }: { children: React.ReactNode }) {
     const now = new Date();
     const nowIso = now.toISOString();
     const disposition: PresentDisposition = options?.disposition || 'discharge';
+    const resolvedDoctor = (
+      options?.doctor !== undefined
+        ? options.doctor
+        : patient.doctor || resolvePatientDoctor(patient.patientName, patient.room)
+    ).trim();
 
     if (disposition === 'transfer_dept' || disposition === 'transfer_hosp') {
       const transferAt = options?.transferAt || format(now, "yyyy-MM-dd'T'HH:mm");
@@ -882,6 +967,9 @@ export function WardDataProvider({ children }: { children: React.ReactNode }) {
           removeAt: removeAtIso,
           updatedAt: nowIso,
         };
+        if (options?.doctor !== undefined || resolvedDoctor) {
+          updatePayload.doctor = resolvedDoctor;
+        }
         if (diagnosis) {
           updatePayload.diagnosis = diagnosis;
         }
@@ -912,6 +1000,7 @@ export function WardDataProvider({ children }: { children: React.ReactNode }) {
           await addDoc(collection(db, 'discharge_records'), {
             patientName: patient.patientName.trim(),
             room: (patient.room || '').trim(),
+            doctor: resolvedDoctor,
             note: transferNote,
             date: transferDate,
             dischargeTime: transferTime,
@@ -929,6 +1018,9 @@ export function WardDataProvider({ children }: { children: React.ReactNode }) {
             dischargeTime: transferTime,
             scheduledAt: transferScheduledAt,
             disposition,
+            ...(options?.doctor !== undefined || (resolvedDoctor && !existingTransferDischarge.doctor)
+              ? { doctor: resolvedDoctor }
+              : {}),
             ...(admitIso && !existingTransferDischarge.admittedAt ? { admittedAt: admitIso } : {}),
           });
         }
@@ -1028,6 +1120,7 @@ export function WardDataProvider({ children }: { children: React.ReactNode }) {
       await updateDoc(doc(db, 'present_patients', patient.id), {
         status: 'discharged',
         disposition: 'discharge',
+        ...(options?.doctor !== undefined || resolvedDoctor ? { doctor: resolvedDoctor } : {}),
         dischargedAt: nowIso,
         removeAt: removeAtIso,
         updatedAt: nowIso,
@@ -1043,6 +1136,7 @@ export function WardDataProvider({ children }: { children: React.ReactNode }) {
         await addDoc(collection(db, 'discharge_records'), {
           patientName: patient.patientName.trim(),
           room: (patient.room || '').trim(),
+          doctor: resolvedDoctor,
           note: finalNote,
           date: dischargeDate,
           dischargeTime,
@@ -1051,10 +1145,17 @@ export function WardDataProvider({ children }: { children: React.ReactNode }) {
           ...(admitIso ? { admittedAt: admitIso } : {}),
           createdAt: nowIso,
         });
-      } else if (!existingDischarge.admittedAt && admitIso) {
-        await updateDoc(doc(db, 'discharge_records', existingDischarge.id), {
-          admittedAt: admitIso,
-        });
+      } else {
+        const patch: Record<string, any> = {};
+        if (admitIso && !existingDischarge.admittedAt) {
+          patch.admittedAt = admitIso;
+        }
+        if (options?.doctor !== undefined || (resolvedDoctor && !existingDischarge.doctor)) {
+          patch.doctor = resolvedDoctor;
+        }
+        if (Object.keys(patch).length > 0) {
+          await updateDoc(doc(db, 'discharge_records', existingDischarge.id), patch);
+        }
       }
     } catch (error) {
       handleFirestoreError(error, OperationType.UPDATE, `present_patients/${patient.id}`);
@@ -1200,17 +1301,33 @@ export function WardDataProvider({ children }: { children: React.ReactNode }) {
   const addStatsReport = async (report: Omit<DailyStatisticsReport, 'id'>, targetId?: string) => {
     if (targetId) {
       await setDoc(doc(db, 'daily_statistics_reports', targetId), report, { merge: true });
+      setStatsReports((prev) =>
+        [...prev.filter((r) => r.id !== targetId), { ...report, id: targetId }].sort((a, b) =>
+          (a.date || '').localeCompare(b.date || '')
+        )
+      );
     } else {
-      await addDoc(collection(db, 'daily_statistics_reports'), report);
+      const ref = await addDoc(collection(db, 'daily_statistics_reports'), report);
+      setStatsReports((prev) =>
+        [...prev, { ...report, id: ref.id }].sort((a, b) =>
+          (a.date || '').localeCompare(b.date || '')
+        )
+      );
     }
   };
 
   const updateStatsReport = async (id: string, report: Partial<DailyStatisticsReport>) => {
     await updateDoc(doc(db, 'daily_statistics_reports', id), report);
+    setStatsReports((prev) =>
+      prev
+        .map((r) => (r.id === id ? { ...r, ...report } : r))
+        .sort((a, b) => (a.date || '').localeCompare(b.date || ''))
+    );
   };
 
   const deleteStatsReport = async (id: string) => {
     await deleteDoc(doc(db, 'daily_statistics_reports', id));
+    setStatsReports((prev) => prev.filter((r) => r.id !== id));
   };
 
   const saveTargets = async (next: ProductivityTargets) => {
@@ -1223,32 +1340,42 @@ export function WardDataProvider({ children }: { children: React.ReactNode }) {
     targetId?: string
   ) => {
     if (reports.length === 1 && targetId) {
+      const createdAt = new Date().toISOString();
       await setDoc(
         doc(db, 'error_reports', targetId),
         {
           ...reports[0],
-          created_at: new Date().toISOString(),
+          created_at: createdAt,
         },
         { merge: true }
       );
+      setErrorReports((prev) => [
+        { ...reports[0], id: targetId, created_at: createdAt },
+        ...prev.filter((r) => r.id !== targetId),
+      ]);
       return;
     }
-    await Promise.all(
-      reports.map((report) =>
-        addDoc(collection(db, 'error_reports'), {
+    const createdItems = await Promise.all(
+      reports.map(async (report) => {
+        const createdAt = new Date().toISOString();
+        const ref = await addDoc(collection(db, 'error_reports'), {
           ...report,
-          created_at: new Date().toISOString(),
-        })
-      )
+          created_at: createdAt,
+        });
+        return { ...report, id: ref.id, created_at: createdAt } as ErrorReport;
+      })
     );
+    setErrorReports((prev) => [...createdItems, ...prev]);
   };
 
   const updateErrorReport = async (id: string, report: Partial<ErrorReport>) => {
     await updateDoc(doc(db, 'error_reports', id), report);
+    setErrorReports((prev) => prev.map((r) => (r.id === id ? { ...r, ...report } : r)));
   };
 
   const deleteErrorReport = async (id: string) => {
     await deleteDoc(doc(db, 'error_reports', id));
+    setErrorReports((prev) => prev.filter((r) => r.id !== id));
   };
 
   return (
@@ -1287,6 +1414,7 @@ export function WardDataProvider({ children }: { children: React.ReactNode }) {
         errorReports,
         clinicalAlerts,
         getLatestVitalsForPatient,
+        resolvePatientDoctor,
         saveNewVitalRecord,
         deleteNewVitalRecord,
         savePresentPatient,

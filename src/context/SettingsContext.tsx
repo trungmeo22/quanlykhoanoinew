@@ -1,5 +1,5 @@
 import React, { createContext, useContext, useEffect, useState } from 'react';
-import { doc, onSnapshot, setDoc } from 'firebase/firestore';
+import { doc, getDoc, getDocFromCache, setDoc } from 'firebase/firestore';
 import { auth, db } from '../firebase';
 import { CustomField } from '../types';
 
@@ -47,27 +47,43 @@ export function SettingsProvider({ children }: { children: React.ReactNode }) {
 
   useEffect(() => {
     if (!isAuthReady) return;
+    let cancelled = false;
     const settingsRef = doc(db, 'app_settings', 'settings');
-    const unsub = onSnapshot(
-      settingsRef,
-      (snap) => {
+    const applySettingsData = (data: Record<string, any>) => {
+      if (Array.isArray(data.departments)) setDepartments(data.departments);
+      if (data.functionFields && typeof data.functionFields === 'object') {
+        setFunctionFields(data.functionFields);
+      }
+      if (typeof data.haMachines === 'number') setHaMachines(data.haMachines);
+      if (typeof data.ecgMachines === 'number') setEcgMachines(data.ecgMachines);
+    };
+
+    getDoc(settingsRef)
+      .then((snap) => {
+        if (cancelled) return;
         if (snap.exists()) {
-          const data = snap.data();
-          if (Array.isArray(data.departments)) setDepartments(data.departments);
-          if (data.functionFields && typeof data.functionFields === 'object') {
-            setFunctionFields(data.functionFields);
-          }
-          if (typeof data.haMachines === 'number') setHaMachines(data.haMachines);
-          if (typeof data.ecgMachines === 'number') setEcgMachines(data.ecgMachines);
+          applySettingsData(snap.data());
         }
         setLoading(false);
-      },
-      (err) => {
-        console.error('Error listening to app_settings:', err);
-        setLoading(false);
-      }
-    );
-    return () => unsub();
+      })
+      .catch(async (err) => {
+        if (cancelled) return;
+        try {
+          const cachedSnap = await getDocFromCache(settingsRef);
+          if (!cancelled && cachedSnap.exists()) {
+            applySettingsData(cachedSnap.data());
+          }
+        } catch {
+          // Cache miss ignored
+        }
+        if (!cancelled) {
+          console.error('Error fetching app_settings:', err);
+          setLoading(false);
+        }
+      });
+    return () => {
+      cancelled = true;
+    };
   }, [isAuthReady]);
 
   const saveSettings = async (

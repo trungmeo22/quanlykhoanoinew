@@ -18,6 +18,8 @@ interface DischargeRow {
   draftId?: string;
   patientName: string;
   room: string;
+  doctor: string;
+  doctorTouched?: boolean;
   transferTo: string;
   note: string;
   admittedAt?: string;
@@ -31,6 +33,8 @@ const createEmptyDischargeRow = (): DischargeRow => ({
   draftId: createDraftDocId('discharge_records'),
   patientName: '',
   room: '',
+  doctor: '',
+  doctorTouched: false,
   transferTo: '',
   note: '',
 });
@@ -39,6 +43,14 @@ const normalizeName = (name?: string) => (name || '').trim().toLowerCase().repla
 
 const isTransferDisposition = (d?: PresentDisposition) =>
   d === 'transfer_dept' || d === 'transfer_hosp';
+
+const getReportedTimestamp = (r: DisplayDischargeRecord): number => {
+  if (r.createdAt) {
+    const t = Date.parse(r.createdAt);
+    if (!isNaN(t)) return t;
+  }
+  return 0;
+};
 
 const isSuddenDischarge = (r: DischargeRecord): boolean => {
   if (isTransferDisposition(r.disposition)) return false;
@@ -54,7 +66,14 @@ const isSuddenDischarge = (r: DischargeRecord): boolean => {
 };
 
 export default function DischargeManagement() {
-  const { discharges, presentPatients, newVitals, prefillPatient, clearPrefill } = useWardData();
+  const {
+    discharges,
+    presentPatients,
+    newVitals,
+    prefillPatient,
+    clearPrefill,
+    resolvePatientDoctor,
+  } = useWardData();
   const { showToast } = useToast();
   const { confirmDelete } = useConfirmDelete();
 
@@ -76,11 +95,16 @@ export default function DischargeManagement() {
       setDisposition('discharge');
       setDate(format(addDays(new Date(), 1), 'yyyy-MM-dd'));
       setDischargeTime('08:30');
+      const existingDoctor =
+        (prefillPatient.doctor || '').trim() ||
+        resolvePatientDoctor(prefillPatient.patientName || '', prefillPatient.room);
       setRows([
         {
           draftId: createDraftDocId('discharge_records'),
           patientName: prefillPatient.patientName || '',
           room: prefillPatient.room || '',
+          doctor: existingDoctor,
+          doctorTouched: false,
           transferTo: '',
           note: '',
           admittedAt: prefillPatient.datetime,
@@ -89,7 +113,7 @@ export default function DischargeManagement() {
       setShowAddModal(true);
       clearPrefill();
     }
-  }, [prefillPatient, clearPrefill]);
+  }, [prefillPatient, clearPrefill, resolvePatientDoctor]);
 
   const combinedRecords = useMemo<DisplayDischargeRecord[]>(() => {
     const list: DisplayDischargeRecord[] = discharges.map((d) => ({ ...d }));
@@ -118,6 +142,7 @@ export default function DischargeManagement() {
         id: `present_transfer_${p.id}`,
         patientName: p.patientName,
         room: p.room || '',
+        doctor: (p.doctor || '').trim() || resolvePatientDoctor(p.patientName, p.room),
         note: [p.diagnosis, p.transferReason].filter(Boolean).join(' · '),
         date: transferDate,
         dischargeTime: transferTime || undefined,
@@ -132,7 +157,7 @@ export default function DischargeManagement() {
     });
 
     return list;
-  }, [discharges, presentPatients]);
+  }, [discharges, presentPatients, resolvePatientDoctor]);
 
   const filtered = useMemo(() => {
     const q = search.trim().toLowerCase();
@@ -144,15 +169,18 @@ export default function DischargeManagement() {
           : r.disposition === 'transfer_hosp'
             ? 'chuyển viện'
             : 'ra viện';
+      const resolvedDoctor =
+        (r.doctor || '').trim() || resolvePatientDoctor(r.patientName, r.room);
       return (
         r.patientName?.toLowerCase().includes(q) ||
         r.room?.toLowerCase().includes(q) ||
+        resolvedDoctor.toLowerCase().includes(q) ||
         r.note?.toLowerCase().includes(q) ||
         r.transferTo?.toLowerCase().includes(q) ||
         dispLabel.includes(q)
       );
     });
-  }, [combinedRecords, search]);
+  }, [combinedRecords, search, resolvePatientDoctor]);
 
   const grouped = useMemo(() => {
     const map: Record<string, DisplayDischargeRecord[]> = {};
@@ -162,7 +190,13 @@ export default function DischargeManagement() {
       map[k].push(r);
     });
     Object.values(map).forEach((items) =>
-      items.sort((a, b) => (a.dischargeTime || '08:30').localeCompare(b.dischargeTime || '08:30'))
+      items.sort((a, b) => {
+        const diff = getReportedTimestamp(b) - getReportedTimestamp(a);
+        if (diff !== 0) return diff;
+        const timeCmp = (b.dischargeTime || '08:30').localeCompare(a.dischargeTime || '08:30');
+        if (timeCmp !== 0) return timeCmp;
+        return b.id.localeCompare(a.id);
+      })
     );
     return Object.entries(map).sort(([a], [b]) => b.localeCompare(a));
   }, [filtered]);
@@ -202,11 +236,14 @@ export default function DischargeManagement() {
     setDisposition(r.disposition || 'discharge');
     setDate(r.date || format(new Date(), 'yyyy-MM-dd'));
     setDischargeTime(r.dischargeTime || '08:30');
+    const resolvedDoctor = (r.doctor || '').trim() || resolvePatientDoctor(r.patientName, r.room);
     setRows([
       {
         draftId: r.isLegacyPresentTransfer ? createDraftDocId('discharge_records') : r.id,
         patientName: r.patientName || '',
         room: r.room || '',
+        doctor: resolvedDoctor,
+        doctorTouched: Boolean((r.doctor || '').trim()),
         transferTo: r.transferTo || '',
         note: r.note || '',
         admittedAt: r.admittedAt,
@@ -233,6 +270,8 @@ export default function DischargeManagement() {
   };
 
   const handlePickPatient = (p: PatientPrefill) => {
+    const resolvedDoctor =
+      (p.doctor || '').trim() || resolvePatientDoctor(p.patientName || '', p.room);
     setRows((prev) => {
       const idx = prev.findIndex((r) => !r.patientName.trim());
       if (idx >= 0) {
@@ -242,6 +281,7 @@ export default function DischargeManagement() {
           draftId: copy[idx].draftId || createDraftDocId('discharge_records'),
           patientName: p.patientName || '',
           room: p.room || '',
+          doctor: copy[idx].doctorTouched ? copy[idx].doctor : resolvedDoctor,
           admittedAt: p.datetime,
         };
         return copy;
@@ -252,6 +292,8 @@ export default function DischargeManagement() {
           draftId: createDraftDocId('discharge_records'),
           patientName: p.patientName || '',
           room: p.room || '',
+          doctor: resolvedDoctor,
+          doctorTouched: false,
           transferTo: '',
           note: '',
           admittedAt: p.datetime,
@@ -261,6 +303,8 @@ export default function DischargeManagement() {
   };
 
   const handlePickRowPatient = (idx: number, p: PatientPrefill) => {
+    const resolvedDoctor =
+      (p.doctor || '').trim() || resolvePatientDoctor(p.patientName || '', p.room);
     setRows((prev) =>
       prev.map((item, i) =>
         i === idx
@@ -269,6 +313,8 @@ export default function DischargeManagement() {
               draftId: item.draftId || createDraftDocId('discharge_records'),
               patientName: p.patientName || '',
               room: p.room || '',
+              doctor: item.doctorTouched && item.doctor.trim() ? item.doctor : resolvedDoctor,
+              doctorTouched: false,
               admittedAt: p.datetime,
             }
           : item
@@ -312,6 +358,7 @@ export default function DischargeManagement() {
             {
               patientName: valid[0].patientName.trim(),
               room: valid[0].room.trim(),
+              doctor: valid[0].doctor.trim(),
               note: valid[0].note.trim(),
               date,
               dischargeTime,
@@ -327,17 +374,18 @@ export default function DischargeManagement() {
           showToast('Đã cập nhật thông tin.');
         } else {
           const now = new Date();
-          const nowIso = now.toISOString();
           const sudden = !isTransfer && date <= format(now, 'yyyy-MM-dd');
           await Promise.all(
-            valid.map((r) => {
+            valid.map((r, idx) => {
               const admitIso = resolveAdmittedAt(r.patientName, r.admittedAt);
               const targetId = r.draftId || createDraftDocId('discharge_records');
+              const createdAtIso = new Date(now.getTime() + idx).toISOString();
               return setDoc(
                 doc(db, 'discharge_records', targetId),
                 {
                   patientName: r.patientName.trim(),
                   room: r.room.trim(),
+                  doctor: r.doctor.trim(),
                   note: r.note.trim(),
                   date,
                   dischargeTime,
@@ -346,7 +394,7 @@ export default function DischargeManagement() {
                   transferTo: isTransfer ? r.transferTo.trim() : '',
                   isSuddenDischarge: sudden,
                   ...(admitIso ? { admittedAt: admitIso } : {}),
-                  createdAt: nowIso,
+                  createdAt: createdAtIso,
                 },
                 { merge: true }
               );
@@ -410,7 +458,7 @@ export default function DischargeManagement() {
             type="text"
             value={search}
             onChange={(e) => setSearch(e.target.value)}
-            placeholder="Tìm bệnh nhân, số phòng, nơi chuyển, ghi chú..."
+            placeholder="Tìm bệnh nhân, số phòng, bác sĩ, nơi chuyển, ghi chú..."
             className="w-full h-10 pl-10 pr-4 rounded-xl border border-[#E5E0F5] dark:border-slate-700 bg-[#FAF8FF] dark:bg-slate-950 text-sm text-slate-900 dark:text-slate-100 focus:outline-none focus:border-violet-500"
           />
         </div>
@@ -446,6 +494,15 @@ export default function DischargeManagement() {
                     const isTransferDept = r.disposition === 'transfer_dept';
                     const isTransferHosp = r.disposition === 'transfer_hosp';
                     const isTransfer = isTransferDept || isTransferHosp;
+                    const displayDoctor =
+                      (r.doctor || '').trim() || resolvePatientDoctor(r.patientName, r.room);
+                    const createdDt = r.createdAt ? new Date(r.createdAt) : null;
+                    const reportedLabel =
+                      createdDt && !isNaN(createdDt.getTime())
+                        ? format(createdDt, 'yyyy-MM-dd') === r.date
+                          ? format(createdDt, 'HH:mm')
+                          : format(createdDt, 'HH:mm dd/MM')
+                        : '';
                     return (
                       <div
                         key={r.id}
@@ -493,9 +550,19 @@ export default function DischargeManagement() {
                             <span className="text-xs font-mono text-slate-500 dark:text-slate-400">
                               Phòng {r.room || '—'}
                             </span>
+                            {displayDoctor && (
+                              <span className="text-xs font-medium text-slate-600 dark:text-slate-300">
+                                · BS {displayDoctor}
+                              </span>
+                            )}
                             {r.dischargeTime && (
                               <span className="text-xs font-mono font-semibold text-violet-600 dark:text-violet-400 tabular-nums">
                                 · {isTransfer ? 'Chuyển lúc' : 'Ra lúc'} {r.dischargeTime}
+                              </span>
+                            )}
+                            {reportedLabel && (
+                              <span className="text-xs font-mono text-slate-400 dark:text-slate-500 tabular-nums">
+                                · Báo {reportedLabel}
                               </span>
                             )}
                           </div>
@@ -656,9 +723,13 @@ export default function DischargeManagement() {
                             value={r.patientName}
                             onChange={(val) =>
                               setRows((prev) =>
-                                prev.map((item, i) =>
-                                  i === idx ? { ...item, patientName: val } : item
-                                )
+                                prev.map((item, i) => {
+                                  if (i !== idx) return item;
+                                  const autoDoc = !item.doctorTouched
+                                    ? resolvePatientDoctor(val, item.room)
+                                    : item.doctor;
+                                  return { ...item, patientName: val, doctor: autoDoc };
+                                })
                               )
                             }
                             onSelectPatient={(p) => handlePickRowPatient(idx, p)}
@@ -669,35 +740,63 @@ export default function DischargeManagement() {
                         </div>
                         <AutoExpandField
                           value={r.room}
-                          onChange={(e) =>
+                          onChange={(e) => {
+                            const nextRoom = e.target.value;
                             setRows((prev) =>
-                              prev.map((item, i) =>
-                                i === idx ? { ...item, room: e.target.value } : item
-                              )
-                            )
-                          }
+                              prev.map((item, i) => {
+                                if (i !== idx) return item;
+                                const autoDoc =
+                                  !item.doctorTouched && !item.doctor.trim()
+                                    ? resolvePatientDoctor(item.patientName, nextRoom)
+                                    : item.doctor;
+                                return { ...item, room: nextRoom, doctor: autoDoc };
+                              })
+                            );
+                          }}
                           placeholder="Phòng"
                           className="col-span-4 h-9 px-2.5 sm:px-3 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-xs sm:text-sm font-mono text-slate-900 dark:text-slate-100"
                         />
                       </div>
-                      {isTransferDisposition(disposition) && (
+                      <div
+                        className={
+                          isTransferDisposition(disposition)
+                            ? 'grid grid-cols-1 sm:grid-cols-2 gap-2'
+                            : ''
+                        }
+                      >
                         <AutoExpandField
-                          value={r.transferTo}
+                          value={r.doctor}
                           onChange={(e) =>
                             setRows((prev) =>
                               prev.map((item, i) =>
-                                i === idx ? { ...item, transferTo: e.target.value } : item
+                                i === idx
+                                  ? { ...item, doctor: e.target.value, doctorTouched: true }
+                                  : item
                               )
                             )
                           }
-                          placeholder={
-                            disposition === 'transfer_dept'
-                              ? 'Khoa chuyển đến (vd: ICU, Tim mạch...)'
-                              : 'Bệnh viện chuyển đến'
-                          }
+                          placeholder="Bác sĩ điều trị (tự điền nếu đã có)"
                           className="w-full h-9 px-2.5 sm:px-3 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-xs text-slate-900 dark:text-slate-100"
                         />
-                      )}
+                        {isTransferDisposition(disposition) && (
+                          <AutoExpandField
+                            value={r.transferTo}
+                            onChange={(e) =>
+                              setRows((prev) =>
+                                prev.map((item, i) =>
+                                  i === idx ? { ...item, transferTo: e.target.value } : item
+                                )
+                              )
+                            }
+                            placeholder={
+                              disposition === 'transfer_dept'
+                                ? 'Khoa chuyển đến (vd: ICU, Tim mạch...)'
+                                : 'Bệnh viện chuyển đến'
+                            }
+                            className="w-full h-9 px-2.5 sm:px-3 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-xs text-slate-900 dark:text-slate-100"
+                          />
+                        )}
+                      </div>
                       <div className="flex items-start gap-2">
                         <AutoExpandField
                           allowNewlines
