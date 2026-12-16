@@ -215,7 +215,12 @@ export function WardDataProvider({ children }: { children: React.ReactNode }) {
   const autoSyncedNvIdsRef = useRef<Set<string>>(new Set());
   const errorReportsLoadedRef = useRef(false);
   const statsReportsLoadedRef = useRef(false);
+  const targetsLoadedRef = useRef(false);
   const quotaToastShownRef = useRef(false);
+  const [needFullDutyReports, setNeedFullDutyReports] = useState(false);
+  const [needDailyVitals, setNeedDailyVitals] = useState(false);
+  const [needBgPatients, setNeedBgPatients] = useState(false);
+  const [needBgRecordsToday, setNeedBgRecordsToday] = useState(false);
 
   const handleListenerError = useCallback(
     (label: string, err: unknown) => {
@@ -272,7 +277,12 @@ export function WardDataProvider({ children }: { children: React.ReactNode }) {
         autoSyncedNvIdsRef.current.clear();
         errorReportsLoadedRef.current = false;
         statsReportsLoadedRef.current = false;
+        targetsLoadedRef.current = false;
         quotaToastShownRef.current = false;
+        setNeedFullDutyReports(false);
+        setNeedDailyVitals(false);
+        setNeedBgPatients(false);
+        setNeedBgRecordsToday(false);
         setNewVitals([]);
         setRawPresentPatients([]);
         setCriticalPatients([]);
@@ -292,6 +302,31 @@ export function WardDataProvider({ children }: { children: React.ReactNode }) {
     return () => unsub();
   }, []);
 
+  useEffect(() => {
+    if (currentView === 'duty_report' || currentView === 'productivity') {
+      setNeedFullDutyReports(true);
+    }
+    if (
+      currentView === 'daily_vitals' ||
+      currentView === 'present_patients' ||
+      currentView === 'critical_patients'
+    ) {
+      setNeedDailyVitals(true);
+    }
+    if (
+      currentView === 'blood_glucose' ||
+      currentView === 'present_patients' ||
+      currentView === 'critical_patients' ||
+      currentView === 'discharge' ||
+      isSearchOpen
+    ) {
+      setNeedBgPatients(true);
+    }
+    if (currentView === 'blood_glucose' || currentView === 'critical_patients') {
+      setNeedBgRecordsToday(true);
+    }
+  }, [currentView, isSearchOpen]);
+
   // Global keyboard shortcut Ctrl+K / Cmd+K
   useEffect(() => {
     const handleKey = (e: KeyboardEvent) => {
@@ -310,10 +345,10 @@ export function WardDataProvider({ children }: { children: React.ReactNode }) {
     setLoadingCore(true);
 
     const unsubs: (() => void)[] = [];
-    let coreLoadedCount = 0;
-    const markCoreLoaded = () => {
-      coreLoadedCount += 1;
-      if (coreLoadedCount >= 3) setLoadingCore(false);
+    const coreLoadedKeys = new Set<string>();
+    const markCoreLoaded = (key: string) => {
+      coreLoadedKeys.add(key);
+      if (coreLoadedKeys.size >= 3) setLoadingCore(false);
     };
 
     // 1. new_vs_records (DHST mới = Bệnh nhân mới)
@@ -325,11 +360,11 @@ export function WardDataProvider({ children }: { children: React.ReactNode }) {
             snap.docs.map((d) => ({ ...(d.data() as NewVitalSignRecord), id: d.id }))
           );
           setNewVitalsLoaded(true);
-          markCoreLoaded();
+          markCoreLoaded('new_vs_records');
         },
         (err) => {
           handleListenerError('new_vs_records', err);
-          markCoreLoaded();
+          markCoreLoaded('new_vs_records');
         }
       )
     );
@@ -342,97 +377,60 @@ export function WardDataProvider({ children }: { children: React.ReactNode }) {
           setCriticalPatients(
             snap.docs.map((d) => ({ ...(d.data() as CriticalPatient), id: d.id }))
           );
-          markCoreLoaded();
+          markCoreLoaded('critical_patients');
         },
         (err) => {
           handleListenerError('critical_patients', err);
-          markCoreLoaded();
+          markCoreLoaded('critical_patients');
         }
       )
     );
 
-    // 3. holter_records (HA & ECG)
+    // 3. holter_records (HA & ECG): always load all 'Chưa lắp' / 'Đang lắp' + 60 most recent records by scheduledDate
+    let holterActiveDocs: HolterRecord[] = [];
+    let holterRecentDocs: HolterRecord[] = [];
+    const syncMergedHolter = () => {
+      const merged = new Map<string, HolterRecord>();
+      holterRecentDocs.forEach((r) => merged.set(r.id, r));
+      holterActiveDocs.forEach((r) => merged.set(r.id, r));
+      setHolterRecords(Array.from(merged.values()));
+    };
+
     unsubs.push(
       onSnapshot(
-        query(collection(db, 'holter_records'), limit(100)),
+        query(
+          collection(db, 'holter_records'),
+          where('status', 'in', ['Chưa lắp', 'Đang lắp']),
+          limit(50)
+        ),
         (snap) => {
-          setHolterRecords(
-            snap.docs.map((d) => ({ ...(d.data() as HolterRecord), id: d.id }))
-          );
-          markCoreLoaded();
+          holterActiveDocs = snap.docs.map((d) => ({ ...(d.data() as HolterRecord), id: d.id }));
+          syncMergedHolter();
+          markCoreLoaded('holter_records');
         },
         (err) => {
           handleListenerError('holter_records', err);
-          markCoreLoaded();
+          markCoreLoaded('holter_records');
         }
       )
     );
 
-    // 4. daily_vital_signs (bounded recent records to avoid reading entire multi-month history)
     unsubs.push(
       onSnapshot(
-        query(collection(db, 'daily_vital_signs'), orderBy('timestamp', 'desc'), limit(100)),
+        query(collection(db, 'holter_records'), orderBy('scheduledDate', 'desc'), limit(60)),
         (snap) => {
-          setDailyVitals(
-            snap.docs.map((d) => ({ ...(d.data() as DailyVitalSign), id: d.id }))
-          );
+          holterRecentDocs = snap.docs.map((d) => ({ ...(d.data() as HolterRecord), id: d.id }));
+          syncMergedHolter();
+          markCoreLoaded('holter_records');
         },
-        (err) => handleListenerError('daily_vital_signs', err)
+        (err) => {
+          handleListenerError('holter_records', err);
+          markCoreLoaded('holter_records');
+        }
       )
     );
 
-    // 5. bg_patients
-    unsubs.push(
-      onSnapshot(
-        query(collection(db, 'bg_patients'), orderBy('createdAt', 'desc'), limit(100)),
-        (snap) => {
-          setBgPatients(snap.docs.map((d) => ({ ...(d.data() as BGPatient), id: d.id })));
-        },
-        (err) => handleListenerError('bg_patients', err)
-      )
-    );
-
-    // 6. bg_records (today)
-    const todayStr = format(new Date(), 'yyyy-MM-dd');
-    unsubs.push(
-      onSnapshot(
-        query(collection(db, 'bg_records'), where('date', '==', todayStr), limit(150)),
-        (snap) => {
-          setBgRecordsToday(snap.docs.map((d) => ({ ...(d.data() as BGRecord), id: d.id })));
-        },
-        (err) => handleListenerError('bg_records', err)
-      )
-    );
-
-    // 7. duty_reports (bounded recent 35 reports)
-    unsubs.push(
-      onSnapshot(
-        query(collection(db, 'duty_reports'), orderBy('createdAt', 'desc'), limit(35)),
-        (snap) => {
-          const toSortKey = (d: Partial<DutyReport>) => {
-            const raw = (d.date || '').trim();
-            if (/^\d{4}-\d{2}-\d{2}/.test(raw)) return raw.slice(0, 10);
-            const dmy = raw.match(/^(\d{1,2})\/(\d{1,2})\/(\d{4})/);
-            if (dmy) {
-              return `${dmy[3]}-${dmy[2].padStart(2, '0')}-${dmy[1].padStart(2, '0')}`;
-            }
-            return (d.createdAt || '').slice(0, 10);
-          };
-          const list = snap.docs
-            .map((d) => ({ ...(d.data() as DutyReport), id: d.id }))
-            .sort((a, b) => {
-              const ka = toSortKey(a);
-              const kb = toSortKey(b);
-              if (kb !== ka) return kb.localeCompare(ka);
-              return (b.createdAt || '').localeCompare(a.createdAt || '');
-            });
-          setDutyReports(list);
-        },
-        (err) => handleListenerError('duty_reports', err)
-      )
-    );
-
-    // 8. weekly_tasks
+    // 4. weekly_tasks
     unsubs.push(
       onSnapshot(
         query(collection(db, 'weekly_tasks'), orderBy('deadline', 'desc'), limit(40)),
@@ -446,7 +444,7 @@ export function WardDataProvider({ children }: { children: React.ReactNode }) {
       )
     );
 
-    // 9. consultations
+    // 5. consultations
     unsubs.push(
       onSnapshot(
         query(collection(db, 'consultations'), orderBy('date', 'desc'), limit(40)),
@@ -459,7 +457,7 @@ export function WardDataProvider({ children }: { children: React.ReactNode }) {
       )
     );
 
-    // 10. discharge_records
+    // 6. discharge_records
     unsubs.push(
       onSnapshot(
         query(collection(db, 'discharge_records'), orderBy('createdAt', 'desc'), limit(60)),
@@ -472,7 +470,7 @@ export function WardDataProvider({ children }: { children: React.ReactNode }) {
       )
     );
 
-    // 11. delayed_test_records
+    // 7. delayed_test_records
     unsubs.push(
       onSnapshot(
         query(collection(db, 'delayed_test_records'), orderBy('createdAt', 'desc'), limit(40)),
@@ -485,17 +483,7 @@ export function WardDataProvider({ children }: { children: React.ReactNode }) {
       )
     );
 
-    // 12. productivity_targets/targets (one-time read instead of persistent listener)
-    getDoc(doc(db, 'productivity_targets', 'targets'))
-      .then((snap) => {
-        if (cancelled) return;
-        if (snap.exists()) {
-          setTargets({ ...DEFAULT_TARGETS, ...(snap.data() as ProductivityTargets) });
-        }
-      })
-      .catch((err) => handleListenerError('productivity_targets', err));
-
-    // 13. present_patients (Danh sách bệnh hiện diện trong khoa - no orderBy so docs without createdAt are never skipped)
+    // 8. present_patients (Danh sách bệnh hiện diện trong khoa - no orderBy so docs without createdAt are never skipped)
     unsubs.push(
       onSnapshot(
         query(collection(db, 'present_patients'), limit(300)),
@@ -513,25 +501,110 @@ export function WardDataProvider({ children }: { children: React.ReactNode }) {
     );
 
     return () => {
-      cancelled = true;
       unsubs.forEach((u) => u());
     };
   }, [isAuthReady, handleListenerError]);
 
-  // Lazy-load daily_statistics_reports only when opening the productivity view
+  // duty_reports: only 2 latest docs on Dashboard; expands to 45 when opening duty_report or productivity
   useEffect(() => {
-    if (!isAuthReady || currentView !== 'productivity' || statsReportsLoadedRef.current) return;
-    let cancelled = false;
-    getDocs(query(collection(db, 'daily_statistics_reports'), orderBy('date', 'desc'), limit(60)))
-      .then((snap) => {
-        if (cancelled) return;
-        statsReportsLoadedRef.current = true;
+    if (!isAuthReady) return;
+    const reportLimit = needFullDutyReports ? 45 : 2;
+    const unsub = onSnapshot(
+      query(collection(db, 'duty_reports'), orderBy('createdAt', 'desc'), limit(reportLimit)),
+      (snap) => {
+        const toSortKey = (d: Partial<DutyReport>) => {
+          const raw = (d.date || '').trim();
+          if (/^\d{4}-\d{2}-\d{2}/.test(raw)) return raw.slice(0, 10);
+          const dmy = raw.match(/^(\d{1,2})\/(\d{1,2})\/(\d{4})/);
+          if (dmy) {
+            return `${dmy[3]}-${dmy[2].padStart(2, '0')}-${dmy[1].padStart(2, '0')}`;
+          }
+          return (d.createdAt || '').slice(0, 10);
+        };
         const list = snap.docs
-          .map((d) => ({ ...(d.data() as DailyStatisticsReport), id: d.id }))
-          .sort((a, b) => (a.date || '').localeCompare(b.date || ''));
-        setStatsReports(list);
-      })
-      .catch((err) => handleListenerError('daily_statistics_reports', err));
+          .map((d) => ({ ...(d.data() as DutyReport), id: d.id }))
+          .sort((a, b) => {
+            const ka = toSortKey(a);
+            const kb = toSortKey(b);
+            if (kb !== ka) return kb.localeCompare(ka);
+            return (b.createdAt || '').localeCompare(a.createdAt || '');
+          });
+        setDutyReports(list);
+      },
+      (err) => handleListenerError('duty_reports', err)
+    );
+    return () => unsub();
+  }, [isAuthReady, needFullDutyReports, handleListenerError]);
+
+  // Lazy-attach daily_vital_signs only when needed
+  useEffect(() => {
+    if (!isAuthReady || !needDailyVitals) return;
+    const unsub = onSnapshot(
+      query(collection(db, 'daily_vital_signs'), orderBy('timestamp', 'desc'), limit(100)),
+      (snap) => {
+        setDailyVitals(
+          snap.docs.map((d) => ({ ...(d.data() as DailyVitalSign), id: d.id }))
+        );
+      },
+      (err) => handleListenerError('daily_vital_signs', err)
+    );
+    return () => unsub();
+  }, [isAuthReady, needDailyVitals, handleListenerError]);
+
+  // Lazy-attach bg_patients only when needed
+  useEffect(() => {
+    if (!isAuthReady || !needBgPatients) return;
+    const unsub = onSnapshot(
+      query(collection(db, 'bg_patients'), orderBy('createdAt', 'desc'), limit(100)),
+      (snap) => {
+        setBgPatients(snap.docs.map((d) => ({ ...(d.data() as BGPatient), id: d.id })));
+      },
+      (err) => handleListenerError('bg_patients', err)
+    );
+    return () => unsub();
+  }, [isAuthReady, needBgPatients, handleListenerError]);
+
+  // Lazy-attach bg_records (today) only when needed
+  useEffect(() => {
+    if (!isAuthReady || !needBgRecordsToday) return;
+    const todayStr = format(new Date(), 'yyyy-MM-dd');
+    const unsub = onSnapshot(
+      query(collection(db, 'bg_records'), where('date', '==', todayStr), limit(150)),
+      (snap) => {
+        setBgRecordsToday(snap.docs.map((d) => ({ ...(d.data() as BGRecord), id: d.id })));
+      },
+      (err) => handleListenerError('bg_records', err)
+    );
+    return () => unsub();
+  }, [isAuthReady, needBgRecordsToday, handleListenerError]);
+
+  // Lazy-load daily_statistics_reports and productivity_targets only when opening the productivity view
+  useEffect(() => {
+    if (!isAuthReady || currentView !== 'productivity') return;
+    let cancelled = false;
+    if (!statsReportsLoadedRef.current) {
+      getDocs(query(collection(db, 'daily_statistics_reports'), orderBy('date', 'desc'), limit(60)))
+        .then((snap) => {
+          if (cancelled) return;
+          statsReportsLoadedRef.current = true;
+          const list = snap.docs
+            .map((d) => ({ ...(d.data() as DailyStatisticsReport), id: d.id }))
+            .sort((a, b) => (a.date || '').localeCompare(b.date || ''));
+          setStatsReports(list);
+        })
+        .catch((err) => handleListenerError('daily_statistics_reports', err));
+    }
+    if (!targetsLoadedRef.current) {
+      getDoc(doc(db, 'productivity_targets', 'targets'))
+        .then((snap) => {
+          if (cancelled) return;
+          targetsLoadedRef.current = true;
+          if (snap.exists()) {
+            setTargets({ ...DEFAULT_TARGETS, ...(snap.data() as ProductivityTargets) });
+          }
+        })
+        .catch((err) => handleListenerError('productivity_targets', err));
+    }
     return () => {
       cancelled = true;
     };

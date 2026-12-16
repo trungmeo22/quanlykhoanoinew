@@ -25,7 +25,7 @@ const PROCEDURE_META: { key: keyof Omit<DailyStatisticsReport, 'id' | 'date'>; l
   { key: 'jointInjection', label: 'Tiêm khớp' },
 ];
 
-export default function ProductivityDashboard() {
+export default function ProductivityDashboard({ embedded = false }: { embedded?: boolean }) {
   const {
     dailyDutyReports,
     statsReports,
@@ -173,9 +173,15 @@ export default function ProductivityDashboard() {
   return (
     <div className="space-y-6">
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-        <h2 className="text-xl font-bold text-slate-900 dark:text-slate-100">
-          Năng suất khoa
-        </h2>
+        {embedded ? (
+          <h3 className="text-base font-bold text-slate-900 dark:text-slate-100">
+            Chỉ tiêu & Thủ thuật theo tháng
+          </h3>
+        ) : (
+          <h2 className="text-xl font-bold text-slate-900 dark:text-slate-100">
+            Năng suất khoa
+          </h2>
+        )}
 
         <div className="flex flex-wrap items-center gap-2">
           <input

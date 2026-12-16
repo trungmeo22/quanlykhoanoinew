@@ -17,7 +17,6 @@ import PatientNameAutocomplete from './PatientNameAutocomplete';
 import HolterQuickPanel from './HolterQuickPanel';
 import DashboardFeatureGrid from './DashboardFeatureGrid';
 import WeeklyTaskList from './WeeklyTaskList';
-import ProductivitySection from './ProductivitySection';
 import { AutoExpandField } from './AutoExpandField';
 import { DateTime24Input } from './Time24Input';
 import { isInDutyShift } from '../utils/shiftWindow';
@@ -446,9 +445,6 @@ export default function Dashboard() {
           <WeeklyTaskList className="lg:col-start-1 lg:col-span-6 lg:row-start-2 min-h-[220px] lg:h-full lg:max-h-[360px]" />
         </div>
       </div>
-
-      {/* BELOW THE FOLD: Năng suất khoa (Scroll Down) */}
-      <ProductivitySection />
 
       {/* Inline Add/Edit Critical Patient Modal */}
       {showCritModal && (

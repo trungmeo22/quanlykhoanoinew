@@ -5,11 +5,12 @@ import { ViewKey } from '../types';
 import { recordToPrefill } from './QuickPatientPicker';
 
 const VIEW_DIRECTORY: { view: ViewKey; label: string; group: string; keywords: string }[] = [
-  { view: 'dashboard', label: 'Tổng quan & Năng suất', group: 'Điều hành', keywords: 'dashboard trang chu tong quan nang suat thong ke cong suat giuong' },
+  { view: 'dashboard', label: 'Tổng quan', group: 'Điều hành', keywords: 'dashboard trang chu tong quan' },
   { view: 'present_patients', label: 'Bệnh hiện diện trong khoa', group: 'Điều hành', keywords: 'benh hien dien noi tru danh sach benh nhan phong' },
   { view: 'new_vitals', label: 'DHST mới & Tiếp nhận BN mới', group: 'Tiếp nhận', keywords: 'dhst sinh hieu moi benh nhan moi vao vien' },
   { view: 'critical_patients', label: 'Bệnh nhân nặng', group: 'Điều hành', keywords: 'benh nang nang cap cuu' },
   { view: 'duty_report', label: 'Báo cáo trực', group: 'Điều hành', keywords: 'bao cao truc giao ban ca truc' },
+  { view: 'productivity', label: 'Năng suất khoa', group: 'Điều hành', keywords: 'nang suat thong ke cong suat giuong ngay giuong thu thuat' },
   { view: 'daily_vitals', label: 'Sinh hiệu hằng ngày', group: 'Theo dõi lâm sàng', keywords: 'dhst ngay mach nhiet do huyet ap spo2' },
   { view: 'blood_glucose', label: 'Đường huyết & Insulin', group: 'Theo dõi lâm sàng', keywords: 'duong huyet glucose insulin dai thao duong' },
   { view: 'holter_ha', label: 'Holter Huyết áp (HA)', group: 'Cận lâm sàng', keywords: 'holter ha huyet ap' },

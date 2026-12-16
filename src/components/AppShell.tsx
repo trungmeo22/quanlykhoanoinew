@@ -19,6 +19,7 @@ import {
   PanelLeftClose,
   Users,
   RefreshCw,
+  BarChart2,
 } from 'lucide-react';
 import { useTheme } from '../context/ThemeContext';
 import { useWardData } from '../context/WardDataContext';
@@ -44,6 +45,7 @@ export const NAV_GROUPS: NavGroup[] = [
       { key: 'present_patients', label: 'Bệnh hiện diện', shortLabel: 'Hiện diện', icon: Users },
       { key: 'critical_patients', label: 'Bệnh nhân nặng', shortLabel: 'BN nặng', icon: AlertTriangle },
       { key: 'duty_report', label: 'Báo cáo trực', shortLabel: 'Báo cáo trực', icon: ClipboardList },
+      { key: 'productivity', label: 'Năng suất khoa', shortLabel: 'Năng suất', icon: BarChart2 },
     ],
   },
   {
@@ -173,9 +175,7 @@ export default function AppShell({ onLogout, children }: AppShellProps) {
               <div className="space-y-0.5">
                 {group.items.map((item) => {
                   const Icon = item.icon;
-                  const active =
-                    currentView === item.key ||
-                    (item.key === 'dashboard' && currentView === 'productivity');
+                  const active = currentView === item.key;
                   const count =
                     item.key === 'critical_patients'
                       ? criticalPatients.length

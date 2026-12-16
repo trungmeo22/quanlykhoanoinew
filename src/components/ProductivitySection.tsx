@@ -39,7 +39,7 @@ function safeParseDate(str?: string): Date | null {
   return isNaN(fallback.getTime()) ? null : startOfDay(fallback);
 }
 
-export default function ProductivitySection() {
+export default function ProductivitySection({ standalone = false }: { standalone?: boolean }) {
   const { dutyReports, dailyDutyReports, newVitals, presentPatients, discharges, targets } =
     useWardData();
   const [timeRange, setTimeRange] = useState<'day' | 'week' | 'month'>('day');
@@ -261,10 +261,22 @@ export default function ProductivitySection() {
   }, [dutyReports, newVitals, presentPatients, discharges, timeRange]);
 
   return (
-    <section className="pt-5 border-t border-[#EAE6F6] dark:border-[#242640] space-y-4">
+    <section
+      className={
+        standalone
+          ? 'space-y-4'
+          : 'pt-5 border-t border-[#EAE6F6] dark:border-[#242640] space-y-4'
+      }
+    >
       {/* Header Bar */}
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <h2 className="text-base sm:text-lg font-bold text-slate-900 dark:text-slate-100">
+        <h2
+          className={
+            standalone
+              ? 'text-xl font-bold text-slate-900 dark:text-slate-100'
+              : 'text-base sm:text-lg font-bold text-slate-900 dark:text-slate-100'
+          }
+        >
           Năng suất khoa
         </h2>
 

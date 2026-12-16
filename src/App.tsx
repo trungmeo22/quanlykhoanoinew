@@ -22,6 +22,8 @@ import HolterManagement from './components/HolterManagement';
 import ConsultationManagement from './components/ConsultationManagement';
 import DischargeManagement from './components/DischargeManagement';
 import DelayedTestResultManagement from './components/DelayedTestResultManagement';
+import ProductivitySection from './components/ProductivitySection';
+import ProductivityDashboard from './components/ProductivityDashboard';
 import ErrorReportDashboard from './components/ErrorReportDashboard';
 import Settings from './components/Settings';
 
@@ -55,7 +57,12 @@ function WorkspaceRouter({ onLogout }: { onLogout: () => void }) {
       case 'delayed_test':
         return <DelayedTestResultManagement />;
       case 'productivity':
-        return <Dashboard />;
+        return (
+          <div className="space-y-6">
+            <ProductivitySection standalone />
+            <ProductivityDashboard embedded />
+          </div>
+        );
       case 'error_report':
         return <ErrorReportDashboard />;
       case 'settings':
