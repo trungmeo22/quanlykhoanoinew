@@ -73,6 +73,8 @@ export default function DischargeManagement() {
     prefillPatient,
     clearPrefill,
     resolvePatientDoctor,
+    syncDischargeRecordToPresent,
+    revertPresentDischargeByRecord,
   } = useWardData();
   const { showToast } = useToast();
   const { confirmDelete } = useConfirmDelete();
@@ -371,16 +373,25 @@ export default function DischargeManagement() {
             },
             { merge: true }
           );
+          await syncDischargeRecordToPresent({
+            patientName: valid[0].patientName.trim(),
+            room: valid[0].room.trim(),
+            doctor: valid[0].doctor.trim(),
+            disposition,
+            scheduledAt: `${date}T${dischargeTime}`,
+            date,
+            transferTo: isTransfer ? valid[0].transferTo.trim() : '',
+          }).catch((syncErr) => console.error('Sync discharge edit to present error:', syncErr));
           showToast('Đã cập nhật thông tin.');
         } else {
           const now = new Date();
           const sudden = !isTransfer && date <= format(now, 'yyyy-MM-dd');
           await Promise.all(
-            valid.map((r, idx) => {
+            valid.map(async (r, idx) => {
               const admitIso = resolveAdmittedAt(r.patientName, r.admittedAt);
               const targetId = r.draftId || createDraftDocId('discharge_records');
               const createdAtIso = new Date(now.getTime() + idx).toISOString();
-              return setDoc(
+              await setDoc(
                 doc(db, 'discharge_records', targetId),
                 {
                   patientName: r.patientName.trim(),
@@ -398,6 +409,15 @@ export default function DischargeManagement() {
                 },
                 { merge: true }
               );
+              await syncDischargeRecordToPresent({
+                patientName: r.patientName.trim(),
+                room: r.room.trim(),
+                doctor: r.doctor.trim(),
+                disposition,
+                scheduledAt: `${date}T${dischargeTime}`,
+                date,
+                transferTo: isTransfer ? r.transferTo.trim() : '',
+              }).catch((syncErr) => console.error('Sync discharge add to present error:', syncErr));
             })
           );
           const actionLabel =
@@ -425,6 +445,12 @@ export default function DischargeManagement() {
       onConfirm: async () => {
         try {
           await deleteDoc(doc(db, 'discharge_records', r.id));
+          await revertPresentDischargeByRecord({
+            patientName: r.patientName,
+            room: r.room,
+            disposition: r.disposition,
+            date: r.date,
+          }).catch((syncErr) => console.error('Revert present discharge error:', syncErr));
           showToast('Đã xóa bản ghi ra viện.');
         } catch (err) {
           console.error(err);

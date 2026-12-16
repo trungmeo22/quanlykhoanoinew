@@ -22,7 +22,22 @@ export function computeNextDay8AM(dischargedAt: Date | string): Date {
 }
 
 /**
- * Returns true if a discharged patient has reached or passed 08:00 of the next day.
+ * Computes the exact local Date when a discharged/transferred patient should be removed
+ * from `present_patients` based on their scheduled discharge/transfer time.
+ */
+export function computeDischargeRemoveAt(
+  scheduledOrTransferAt?: string,
+  fallbackDate?: Date
+): Date {
+  const parsed = scheduledOrTransferAt ? parseClinicalDateTime(scheduledOrTransferAt) : null;
+  if (parsed && !isNaN(parsed.getTime())) {
+    return parsed;
+  }
+  return fallbackDate ? new Date(fallbackDate.getTime()) : new Date();
+}
+
+/**
+ * Returns true if a discharged patient has reached or passed their removal cutoff (`removeAt`).
  */
 export function isPresentPatientExpired(
   patient: Pick<PresentPatient, 'status' | 'dischargedAt' | 'removeAt'>,

@@ -49,7 +49,7 @@ import {
   removeTransferFromDutyReport,
 } from '../utils/dutyReportSync';
 import {
-  computeNextDay8AM,
+  computeDischargeRemoveAt,
   isNewVitalLinkedToPresent,
   isPresentPatientExpired,
   sortPresentPatients,
@@ -59,6 +59,7 @@ import {
   getClinicalDayWindow,
   isInClinicalDay,
   isInClinicalDayForDate,
+  parseClinicalDateTime,
 } from '../utils/shiftWindow';
 
 const DISMISSED_PRESENT_NV_KEY = 'dismissed_present_new_vital_ids';
@@ -179,6 +180,21 @@ interface WardDataContextValue {
     }
   ) => Promise<void>;
   undoPresentPatientDischarge: (patient: PresentPatient) => Promise<void>;
+  syncDischargeRecordToPresent: (opts: {
+    patientName: string;
+    room?: string;
+    doctor?: string;
+    disposition: PresentDisposition;
+    scheduledAt?: string;
+    date?: string;
+    transferTo?: string;
+  }) => Promise<boolean>;
+  revertPresentDischargeByRecord: (record: {
+    patientName: string;
+    room?: string;
+    disposition?: PresentDisposition;
+    date?: string;
+  }) => Promise<void>;
   deletePresentPatient: (id: string) => Promise<void>;
   syncNewPatientsToPresent: () => Promise<number>;
   saveCriticalPatient: (
@@ -211,8 +227,10 @@ export function WardDataProvider({ children }: { children: React.ReactNode }) {
   const [nowTick, setNowTick] = useState(() => Date.now());
   const [newVitalsLoaded, setNewVitalsLoaded] = useState(false);
   const [presentLoaded, setPresentLoaded] = useState(false);
+  const [dischargesLoaded, setDischargesLoaded] = useState(false);
   const purgingIdsRef = useRef<Set<string>>(new Set());
   const autoSyncedNvIdsRef = useRef<Set<string>>(new Set());
+  const reconciledDischargeIdsRef = useRef<Set<string>>(new Set());
   const errorReportsLoadedRef = useRef(false);
   const statsReportsLoadedRef = useRef(false);
   const targetsLoadedRef = useRef(false);
@@ -274,7 +292,9 @@ export function WardDataProvider({ children }: { children: React.ReactNode }) {
         setLoadingCore(false);
         setNewVitalsLoaded(false);
         setPresentLoaded(false);
+        setDischargesLoaded(false);
         autoSyncedNvIdsRef.current.clear();
+        reconciledDischargeIdsRef.current.clear();
         errorReportsLoadedRef.current = false;
         statsReportsLoadedRef.current = false;
         targetsLoadedRef.current = false;
@@ -465,8 +485,12 @@ export function WardDataProvider({ children }: { children: React.ReactNode }) {
           setDischarges(
             snap.docs.map((d) => ({ ...(d.data() as DischargeRecord), id: d.id }))
           );
+          setDischargesLoaded(true);
         },
-        (err) => handleListenerError('discharge_records', err)
+        (err) => {
+          handleListenerError('discharge_records', err);
+          setDischargesLoaded(false);
+        }
       )
     );
 
@@ -626,16 +650,200 @@ export function WardDataProvider({ children }: { children: React.ReactNode }) {
     };
   }, [isAuthReady, currentView, handleListenerError]);
 
-  // Auto-purge discharged patients whose 08:00 next-day cutoff has passed
+  const doesDischargeMatchPresent = useCallback(
+    (d: DischargeRecord, p: PresentPatient, hasDuplicateNameInPresent: boolean): boolean => {
+      if (normalizeName(d.patientName) !== normalizeName(p.patientName)) {
+        return false;
+      }
+      if (hasDuplicateNameInPresent && d.room?.trim() && p.room?.trim()) {
+        if (d.room.trim().toLowerCase() !== p.room.trim().toLowerCase()) {
+          return false;
+        }
+      }
+      if (d.admittedAt && p.admittedAt && d.admittedAt !== p.admittedAt) {
+        const dAdmit = parseClinicalDateTime(d.admittedAt);
+        const pAdmit = parseClinicalDateTime(p.admittedAt);
+        if (dAdmit && pAdmit && Math.abs(dAdmit.getTime() - pAdmit.getTime()) > 60_000) {
+          return false;
+        }
+      }
+      const pAdmitDt = parseClinicalDateTime(p.admittedAt || p.createdAt);
+      if (!pAdmitDt) return false;
+
+      const dSchedStr =
+        d.scheduledAt || (d.date ? `${d.date}T${d.dischargeTime || '08:30'}` : '');
+      const dSchedDt = parseClinicalDateTime(dSchedStr);
+      const dEventDt = parseClinicalDateTime(d.createdAt || dSchedStr);
+      const latestSignalMs = Math.max(
+        dEventDt ? dEventDt.getTime() : 0,
+        dSchedDt ? dSchedDt.getTime() : 0
+      );
+      if (!latestSignalMs) return false;
+      return latestSignalMs >= pAdmitDt.getTime();
+    },
+    []
+  );
+
+  const isPresentExpiredEffective = useCallback(
+    (p: PresentPatient, now: Date): boolean => {
+      if (p.status !== 'discharged') return false;
+      if (isPresentPatientExpired(p, now)) return true;
+
+      if (p.transferAt) {
+        const tDt = parseClinicalDateTime(p.transferAt);
+        if (tDt && now.getTime() >= tDt.getTime()) return true;
+      }
+
+      const pDisp = p.disposition || 'discharge';
+      const targetNorm = normalizeName(p.patientName);
+      const dupCount = rawPresentPatients.filter(
+        (other) => normalizeName(other.patientName) === targetNorm
+      ).length;
+
+      return discharges.some((d) => {
+        if ((d.disposition || 'discharge') !== pDisp) return false;
+        if (!doesDischargeMatchPresent(d, p, dupCount > 1)) return false;
+        const schedStr =
+          d.scheduledAt || (d.date ? `${d.date}T${d.dischargeTime || '08:30'}` : '');
+        const schedDt = parseClinicalDateTime(schedStr);
+        return !!schedDt && now.getTime() >= schedDt.getTime();
+      });
+    },
+    [discharges, rawPresentPatients, doesDischargeMatchPresent]
+  );
+
+  const isNewVitalAlreadyDischarged = useCallback(
+    (r: NewVitalSignRecord, now: Date): boolean => {
+      const rNorm = normalizeName(r.patientName);
+      if (!rNorm) return false;
+      const rAdmitDt = parseClinicalDateTime(r.datetime);
+      if (!rAdmitDt) return false;
+
+      return discharges.some((d) => {
+        if (normalizeName(d.patientName) !== rNorm) return false;
+        const dSchedStr =
+          d.scheduledAt || (d.date ? `${d.date}T${d.dischargeTime || '08:30'}` : '');
+        const dSchedDt = parseClinicalDateTime(dSchedStr);
+        const dEventDt = parseClinicalDateTime(d.createdAt || dSchedStr);
+        const latestSignalMs = Math.max(
+          dEventDt ? dEventDt.getTime() : 0,
+          dSchedDt ? dSchedDt.getTime() : 0
+        );
+        if (!latestSignalMs || latestSignalMs < rAdmitDt.getTime()) return false;
+        return !!dSchedDt && now.getTime() >= dSchedDt.getTime();
+      });
+    },
+    [discharges]
+  );
+
+  // Reconcile active present_patients that already have a matching discharge_records entry
+  useEffect(() => {
+    if (
+      !isAuthReady ||
+      !presentLoaded ||
+      !dischargesLoaded ||
+      rawPresentPatients.length === 0 ||
+      discharges.length === 0
+    ) {
+      return;
+    }
+
+    const now = new Date(nowTick);
+    const nowIso = now.toISOString();
+    const dismissed = readDismissedNvIds();
+    let dismissedChanged = false;
+
+    discharges.forEach((d) => {
+      if (reconciledDischargeIdsRef.current.has(d.id)) return;
+      const targetNorm = normalizeName(d.patientName);
+      if (!targetNorm) return;
+
+      const dupCount = rawPresentPatients.filter(
+        (other) => normalizeName(other.patientName) === targetNorm
+      ).length;
+
+      const matchedActive = rawPresentPatients.find(
+        (p) => p.status === 'active' && doesDischargeMatchPresent(d, p, dupCount > 1)
+      );
+      if (!matchedActive) return;
+
+      reconciledDischargeIdsRef.current.add(d.id);
+
+      const schedStr =
+        d.scheduledAt || (d.date ? `${d.date}T${d.dischargeTime || '08:30'}` : '');
+      const removeAtDate = computeDischargeRemoveAt(
+        schedStr,
+        d.createdAt ? new Date(d.createdAt) : now
+      );
+
+      if (now.getTime() >= removeAtDate.getTime()) {
+        if (purgingIdsRef.current.has(matchedActive.id)) return;
+        purgingIdsRef.current.add(matchedActive.id);
+        if (matchedActive.sourceNewVitalId) {
+          dismissed.add(matchedActive.sourceNewVitalId);
+          dismissedChanged = true;
+        }
+        deleteDoc(doc(db, 'present_patients', matchedActive.id)).catch((err) => {
+          purgingIdsRef.current.delete(matchedActive.id);
+          reconciledDischargeIdsRef.current.delete(d.id);
+          console.error('Failed to reconcile-purge discharged present patient:', err);
+        });
+      } else {
+        const disp: PresentDisposition = d.disposition || 'discharge';
+        const patch: Record<string, any> = {
+          status: 'discharged',
+          disposition: disp,
+          dischargedAt: d.createdAt || nowIso,
+          removeAt: removeAtDate.toISOString(),
+          updatedAt: nowIso,
+        };
+        if (d.doctor?.trim()) patch.doctor = d.doctor.trim();
+        if (disp === 'transfer_dept' || disp === 'transfer_hosp') {
+          if (d.transferTo?.trim()) patch.transferTo = d.transferTo.trim();
+          if (schedStr) patch.transferAt = schedStr;
+        }
+        updateDoc(doc(db, 'present_patients', matchedActive.id), patch).catch((err) => {
+          reconciledDischargeIdsRef.current.delete(d.id);
+          console.error('Failed to reconcile discharged present patient:', err);
+        });
+      }
+    });
+
+    if (dismissedChanged) {
+      writeDismissedNvIds(dismissed);
+    }
+  }, [
+    isAuthReady,
+    presentLoaded,
+    dischargesLoaded,
+    rawPresentPatients,
+    discharges,
+    nowTick,
+    doesDischargeMatchPresent,
+  ]);
+
+  // Auto-purge discharged/transferred patients as soon as their scheduled removal time passes
   useEffect(() => {
     if (!isAuthReady || rawPresentPatients.length === 0) return;
     const now = new Date(nowTick);
     const expired = rawPresentPatients.filter(
-      (p) => isPresentPatientExpired(p, now) && !purgingIdsRef.current.has(p.id)
+      (p) => isPresentExpiredEffective(p, now) && !purgingIdsRef.current.has(p.id)
     );
     if (expired.length === 0) return;
 
-    expired.forEach((p) => purgingIdsRef.current.add(p.id));
+    const dismissed = readDismissedNvIds();
+    let dismissedChanged = false;
+    expired.forEach((p) => {
+      purgingIdsRef.current.add(p.id);
+      if (p.sourceNewVitalId) {
+        dismissed.add(p.sourceNewVitalId);
+        dismissedChanged = true;
+      }
+    });
+    if (dismissedChanged) {
+      writeDismissedNvIds(dismissed);
+    }
+
     Promise.all(
       expired.map((p) =>
         deleteDoc(doc(db, 'present_patients', p.id)).catch((err) => {
@@ -644,14 +852,14 @@ export function WardDataProvider({ children }: { children: React.ReactNode }) {
         })
       )
     );
-  }, [isAuthReady, rawPresentPatients, nowTick]);
+  }, [isAuthReady, rawPresentPatients, nowTick, isPresentExpiredEffective]);
 
   const presentPatients = useMemo(() => {
     const now = new Date(nowTick);
     return sortPresentPatients(
-      rawPresentPatients.filter((p) => !isPresentPatientExpired(p, now))
+      rawPresentPatients.filter((p) => !isPresentExpiredEffective(p, now))
     );
-  }, [rawPresentPatients, nowTick]);
+  }, [rawPresentPatients, nowTick, isPresentExpiredEffective]);
 
   const activePresentCount = useMemo(
     () => presentPatients.filter((p) => p.status === 'active').length,
@@ -690,12 +898,22 @@ export function WardDataProvider({ children }: { children: React.ReactNode }) {
 
   // Automatically push today's new patients into present_patients once snapshots are loaded
   useEffect(() => {
-    if (!isAuthReady || !newVitalsLoaded || !presentLoaded || newPatients24h.length === 0) return;
+    if (
+      !isAuthReady ||
+      !newVitalsLoaded ||
+      !presentLoaded ||
+      !dischargesLoaded ||
+      newPatients24h.length === 0
+    ) {
+      return;
+    }
+    const now = new Date(nowTick);
     const dismissed = readDismissedNvIds();
     const toSync = newPatients24h.filter((r) => {
       if (!normalizeName(r.patientName)) return false;
       if (autoSyncedNvIdsRef.current.has(r.id)) return false;
       if (dismissed.has(r.id)) return false;
+      if (isNewVitalAlreadyDischarged(r, now)) return false;
       return !rawPresentPatients.some((p) => isNewVitalLinkedToPresent(r, p));
     });
     if (toSync.length === 0) return;
@@ -723,7 +941,16 @@ export function WardDataProvider({ children }: { children: React.ReactNode }) {
         console.error('Auto-sync newPatients24h to present_patients error:', err);
       });
     });
-  }, [isAuthReady, newVitalsLoaded, presentLoaded, newPatients24h, rawPresentPatients]);
+  }, [
+    isAuthReady,
+    newVitalsLoaded,
+    presentLoaded,
+    dischargesLoaded,
+    newPatients24h,
+    rawPresentPatients,
+    nowTick,
+    isNewVitalAlreadyDischarged,
+  ]);
 
   const dailyDutyReports: DailyDutyReport[] = useMemo(() => {
     return [...dutyReports]
@@ -1023,10 +1250,7 @@ export function WardDataProvider({ children }: { children: React.ReactNode }) {
       ).trim();
       const reason = (options?.reason || '').trim();
 
-      const nextDay8am = computeNextDay8AM(now);
-      const transferDay8am = computeNextDay8AM(transferAt);
-      const removeAtDate =
-        transferDay8am.getTime() > nextDay8am.getTime() ? transferDay8am : nextDay8am;
+      const removeAtDate = computeDischargeRemoveAt(transferAt, now);
       const removeAtIso = removeAtDate.toISOString();
 
       try {
@@ -1178,13 +1402,8 @@ export function WardDataProvider({ children }: { children: React.ReactNode }) {
       : '08:30';
     const scheduledAt = `${dischargeDate}T${dischargeTime}`;
 
-    // Push out of present_patients after 08:00 of the next day (or scheduled date 08:00 if scheduled further ahead)
-    const nextDay8am = computeNextDay8AM(now);
-    const schedParsed = parseISO(`${dischargeDate}T08:00:00`);
-    const removeAtDate =
-      !isNaN(schedParsed.getTime()) && schedParsed.getTime() > nextDay8am.getTime()
-        ? schedParsed
-        : nextDay8am;
+    // Push out of present_patients right after the scheduled discharge time
+    const removeAtDate = computeDischargeRemoveAt(scheduledAt, now);
     const removeAtIso = removeAtDate.toISOString();
 
     const finalNote = (options?.note !== undefined ? options.note : patient.diagnosis || '').trim();
@@ -1294,6 +1513,94 @@ export function WardDataProvider({ children }: { children: React.ReactNode }) {
     }
   };
 
+  const findMatchingPresentPatient = (patientName: string, room?: string) => {
+    const targetNorm = normalizeName(patientName);
+    if (!targetNorm) return undefined;
+    const targetRoom = (room || '').trim().toLowerCase();
+    const candidates = presentPatients.filter(
+      (p) => normalizeName(p.patientName) === targetNorm
+    );
+    if (candidates.length === 0) return undefined;
+    if (targetRoom) {
+      const exactActive = candidates.find(
+        (p) => p.status === 'active' && (p.room || '').trim().toLowerCase() === targetRoom
+      );
+      if (exactActive) return exactActive;
+      const exactAny = candidates.find(
+        (p) => (p.room || '').trim().toLowerCase() === targetRoom
+      );
+      if (exactAny) return exactAny;
+    }
+    return candidates.find((p) => p.status === 'active') || candidates[0];
+  };
+
+  const syncDischargeRecordToPresent = async (opts: {
+    patientName: string;
+    room?: string;
+    doctor?: string;
+    disposition: PresentDisposition;
+    scheduledAt?: string;
+    date?: string;
+    transferTo?: string;
+  }): Promise<boolean> => {
+    const matched = findMatchingPresentPatient(opts.patientName, opts.room);
+    if (!matched) return false;
+
+    const now = new Date();
+    const nowIso = now.toISOString();
+    const datePart =
+      opts.date ||
+      (opts.scheduledAt ? opts.scheduledAt.split('T')[0] : '') ||
+      format(now, 'yyyy-MM-dd');
+    const isTransfer =
+      opts.disposition === 'transfer_dept' || opts.disposition === 'transfer_hosp';
+    const effectiveScheduled =
+      opts.scheduledAt || (/^\d{4}-\d{2}-\d{2}$/.test(datePart) ? `${datePart}T08:30` : undefined);
+    const removeAtDate = computeDischargeRemoveAt(effectiveScheduled, now);
+
+    const patch: Record<string, any> = {
+      status: 'discharged',
+      disposition: opts.disposition,
+      dischargedAt: matched.dischargedAt || nowIso,
+      removeAt: removeAtDate.toISOString(),
+      updatedAt: nowIso,
+    };
+    const docTrim = (opts.doctor || '').trim();
+    if (docTrim) {
+      patch.doctor = docTrim;
+    }
+    if (isTransfer) {
+      patch.transferTo = (opts.transferTo || '').trim();
+      patch.transferAt = opts.scheduledAt || format(now, "yyyy-MM-dd'T'HH:mm");
+    }
+
+    await updateDoc(doc(db, 'present_patients', matched.id), patch);
+    return true;
+  };
+
+  const revertPresentDischargeByRecord = async (record: {
+    patientName: string;
+    room?: string;
+    disposition?: PresentDisposition;
+    date?: string;
+  }) => {
+    const matched = findMatchingPresentPatient(record.patientName, record.room);
+    if (!matched || matched.status !== 'discharged') return;
+    if ((matched.disposition || 'discharge') !== (record.disposition || 'discharge')) return;
+
+    await updateDoc(doc(db, 'present_patients', matched.id), {
+      status: 'active',
+      dischargedAt: deleteField(),
+      removeAt: deleteField(),
+      disposition: deleteField(),
+      transferTo: deleteField(),
+      transferReason: deleteField(),
+      transferAt: deleteField(),
+      transferReportSyncedDate: deleteField(),
+      updatedAt: new Date().toISOString(),
+    });
+  };
+
   const deletePresentPatient = async (id: string) => {
     const target = rawPresentPatients.find((p) => p.id === id);
     if (target?.sourceNewVitalId) {
@@ -1309,9 +1616,11 @@ export function WardDataProvider({ children }: { children: React.ReactNode }) {
   };
 
   const syncNewPatientsToPresent = async (): Promise<number> => {
+    const now = new Date();
     const toAdd = newPatients24h.filter((r) => {
       const name = normalizeName(r.patientName);
       if (!name) return false;
+      if (isNewVitalAlreadyDischarged(r, now)) return false;
       return !rawPresentPatients.some((p) => isNewVitalLinkedToPresent(r, p));
     });
 
@@ -1493,6 +1802,8 @@ export function WardDataProvider({ children }: { children: React.ReactNode }) {
         savePresentPatient,
         markPresentPatientDischarged,
         undoPresentPatientDischarge,
+        syncDischargeRecordToPresent,
+        revertPresentDischargeByRecord,
         deletePresentPatient,
         syncNewPatientsToPresent,
         saveCriticalPatient,

@@ -767,8 +767,8 @@ export default function PresentPatientsManagement() {
                 : null;
             const cutoffLabel =
               cutoffDate && !isNaN(cutoffDate.getTime())
-                ? format(cutoffDate, 'dd/MM')
-                : 'ngày mai';
+                ? format(cutoffDate, 'HH:mm dd/MM')
+                : 'giờ hẹn';
 
             return (
               <div
@@ -808,7 +808,7 @@ export default function PresentPatientsManagement() {
                           : p.disposition === 'transfer_hosp'
                             ? `Đã báo chuyển viện${p.transferTo ? ` → ${p.transferTo}` : ''}`
                             : 'Đã báo ra viện'}{' '}
-                        · Tự đẩy khỏi danh sách sau 08:00 {cutoffLabel}
+                        · Tự đẩy khỏi danh sách sau {cutoffLabel}
                       </p>
                     )}
                   </div>
