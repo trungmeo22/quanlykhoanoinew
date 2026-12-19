@@ -1,12 +1,12 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { deleteDoc, doc, writeBatch } from 'firebase/firestore';
 import { format, parseISO } from 'date-fns';
-import { Plus, Search, Trash2, Edit2, X, Save, ImageDown } from 'lucide-react';
+import { Plus, Search, Trash2, Edit2, X, Save, ImageDown, BedDouble } from 'lucide-react';
 import { db } from '../firebase';
 import { useWardData } from '../context/WardDataContext';
 import { useToast } from '../context/ToastContext';
 import { useConfirmDelete } from '../context/ConfirmDeleteContext';
-import { DailyVitalSign, PatientPrefill } from '../types';
+import { DailyVitalSign, PatientPrefill, PresentPatient } from '../types';
 import { evaluateVitalIssues } from '../utils/clinicalAlerts';
 import QuickPatientPicker from './QuickPatientPicker';
 import { AutoExpandField } from './AutoExpandField';
@@ -41,7 +41,7 @@ const emptyRow = (): VitalRowForm => ({
 });
 
 export default function DailyVitalSignsManagement() {
-  const { dailyVitals, prefillPatient, clearPrefill } = useWardData();
+  const { dailyVitals, presentPatients, prefillPatient, clearPrefill } = useWardData();
   const { showToast } = useToast();
   const { confirmDelete } = useConfirmDelete();
 
@@ -53,6 +53,8 @@ export default function DailyVitalSignsManagement() {
   const [sessionDate, setSessionDate] = useState(format(new Date(), 'yyyy-MM-dd'));
   const [sessionTime, setSessionTime] = useState(format(new Date(), 'HH:mm'));
   const [rows, setRows] = useState<VitalRowForm[]>(() => [emptyRow()]);
+  const [selectedBatchRoom, setSelectedBatchRoom] = useState('');
+  const [isRoomBatchMode, setIsRoomBatchMode] = useState(false);
   const [saving, setSaving] = useState(false);
   const { runWithLock } = useSubmitLock();
 
@@ -62,10 +64,51 @@ export default function DailyVitalSignsManagement() {
   const [exportImage, setExportImage] = useState<GeneratedExportImage | null>(null);
   const [exportLoading, setExportLoading] = useState(false);
 
+  const roomGroups = useMemo(() => {
+    const map = new Map<string, PresentPatient[]>();
+    presentPatients
+      .filter((p) => p.status === 'active')
+      .forEach((p) => {
+        const room = (p.room || '').trim();
+        if (!room) return;
+        const list = map.get(room) || [];
+        list.push(p);
+        map.set(room, list);
+      });
+    return Array.from(map.entries())
+      .sort(([a], [b]) => a.localeCompare(b, 'vi', { numeric: true }))
+      .map(([room, patients]) => ({
+        room,
+        patients: [...patients].sort((a, b) =>
+          (a.patientName || '').localeCompare(b.patientName || '', 'vi')
+        ),
+      }));
+  }, [presentPatients]);
+
+  const rowHasMeasurement = (r: VitalRowForm) =>
+    Boolean(
+      r.bloodPressure.trim() ||
+        r.pulse.trim() ||
+        r.temperature.trim() ||
+        r.spo2.trim() ||
+        r.note.trim()
+    );
+
+  const readyToSaveCount = useMemo(
+    () =>
+      rows.filter((r) => {
+        if (!r.patientName.trim()) return false;
+        return isRoomBatchMode ? rowHasMeasurement(r) : true;
+      }).length,
+    [rows, isRoomBatchMode]
+  );
+
   useEffect(() => {
     if (prefillPatient) {
       setSessionDate(format(new Date(), 'yyyy-MM-dd'));
       setSessionTime(format(new Date(), 'HH:mm'));
+      setSelectedBatchRoom('');
+      setIsRoomBatchMode(false);
       setRows([
         {
           id: createDraftDocId('daily_vital_signs'),
@@ -188,19 +231,58 @@ export default function DailyVitalSignsManagement() {
     [selectedExportSessions]
   );
 
+  const loadRoomIntoBatch = (roomName: string) => {
+    const group = roomGroups.find((g) => g.room === roomName);
+    if (!group) return;
+    setSelectedBatchRoom(roomName);
+    setIsRoomBatchMode(true);
+    setRows(
+      group.patients.map((p) => ({
+        id: createDraftDocId('daily_vital_signs'),
+        presentPatientId: p.id,
+        patientName: p.patientName || '',
+        room: p.room || roomName,
+        pulse: '',
+        bloodPressure: '',
+        temperature: '',
+        spo2: '',
+        note: '',
+      }))
+    );
+  };
+
   const openNewSession = () => {
     setSessionDate(format(new Date(), 'yyyy-MM-dd'));
     setSessionTime(format(new Date(), 'HH:mm'));
+    setSelectedBatchRoom('');
+    setIsRoomBatchMode(false);
     setRows([emptyRow()]);
+    setShowModal(true);
+  };
+
+  const openRoomBatchSession = (roomName?: string) => {
+    setSessionDate(format(new Date(), 'yyyy-MM-dd'));
+    setSessionTime(format(new Date(), 'HH:mm'));
+    const targetRoom = roomName || roomGroups[0]?.room || '';
+    if (targetRoom) {
+      loadRoomIntoBatch(targetRoom);
+    } else {
+      setSelectedBatchRoom('');
+      setIsRoomBatchMode(false);
+      setRows([emptyRow()]);
+    }
     setShowModal(true);
   };
 
   const openEditSession = (date: string, time: string, items: DailyVitalSign[]) => {
     setSessionDate(date);
     setSessionTime(time);
+    setSelectedBatchRoom('');
+    setIsRoomBatchMode(false);
     setRows(
       items.map((i) => ({
         id: i.id,
+        presentPatientId: i.presentPatientId,
         patientName: i.patientName || '',
         room: i.room || '',
         pulse: i.pulse || '',
@@ -254,21 +336,35 @@ export default function DailyVitalSignsManagement() {
 
   const handleSave = async (e: React.FormEvent) => {
     e.preventDefault();
-    const hasValid = rows.some((r) => r.patientName.trim());
-    if (!hasValid) return;
+    const valid = rows.filter((r) => {
+      if (!r.patientName.trim()) return false;
+      return isRoomBatchMode ? rowHasMeasurement(r) : true;
+    });
+    if (valid.length === 0) {
+      showToast(
+        isRoomBatchMode
+          ? 'Nhập ít nhất 1 chỉ số sinh hiệu để lưu.'
+          : 'Vui lòng nhập tên ít nhất 1 bệnh nhân.',
+        'error'
+      );
+      return;
+    }
 
     await runWithLock(async () => {
       const rowsWithIds = rows.map((r) =>
         r.patientName.trim() ? { ...r, id: r.id || createDraftDocId('daily_vital_signs') } : r
       );
       setRows(rowsWithIds);
-      const valid = rowsWithIds.filter((r) => r.patientName.trim());
+      const toSave = rowsWithIds.filter((r) => {
+        if (!r.patientName.trim()) return false;
+        return isRoomBatchMode ? rowHasMeasurement(r) : true;
+      });
 
       setSaving(true);
       try {
         const batch = writeBatch(db);
         const isoTs = `${sessionDate}T${sessionTime}:00`;
-        valid.forEach((r) => {
+        toSave.forEach((r) => {
           const docId = r.id || createDraftDocId('daily_vital_signs');
           const ref = doc(db, 'daily_vital_signs', docId);
           batch.set(
@@ -290,7 +386,11 @@ export default function DailyVitalSignsManagement() {
           );
         });
         await batch.commit();
-        showToast(`Đã lưu ${valid.length} bản ghi sinh hiệu (${sessionTime}).`);
+        showToast(
+          selectedBatchRoom
+            ? `Đã lưu ${toSave.length} BN phòng ${selectedBatchRoom} (${sessionTime}).`
+            : `Đã lưu ${toSave.length} bản ghi sinh hiệu (${sessionTime}).`
+        );
         setShowModal(false);
       } catch (err) {
         console.error(err);
@@ -325,6 +425,17 @@ export default function DailyVitalSignsManagement() {
         </h2>
 
         <div className="flex flex-wrap items-center gap-2 self-start sm:self-auto">
+          {roomGroups.length > 0 && (
+            <button
+              type="button"
+              onClick={() => openRoomBatchSession()}
+              className="min-h-[42px] px-3.5 rounded-xl border border-[#DFD8FA] dark:border-violet-800 bg-white dark:bg-[#111325] hover:border-violet-400 text-violet-700 dark:text-violet-300 text-xs sm:text-sm font-semibold inline-flex items-center gap-1.5 whitespace-nowrap transition-colors"
+            >
+              <BedDouble className="w-4 h-4" />
+              <span>Nhập theo phòng</span>
+            </button>
+          )}
+
           <button
             type="button"
             onClick={() => openExportModal()}
@@ -560,91 +671,176 @@ export default function DailyVitalSignsManagement() {
                   </div>
                 </div>
 
-                <QuickPatientPicker
-                  source="present"
-                  label="Chọn từ bệnh nhân hiện diện"
-                  onSelect={handlePickNewPatient}
-                />
+                {roomGroups.length > 0 && (
+                  <div className="space-y-1.5">
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="text-[11px] sm:text-xs font-medium text-slate-600 dark:text-slate-400">
+                        Nạp nhanh toàn bộ BN theo phòng
+                      </span>
+                      {selectedBatchRoom && (
+                        <span className="text-[11px] font-medium text-violet-600 dark:text-violet-400">
+                          Tự bỏ qua dòng chưa nhập số đo
+                        </span>
+                      )}
+                    </div>
+                    <div className="flex items-center gap-1.5 overflow-x-auto pb-1">
+                      {roomGroups.map((group) => {
+                        const active = selectedBatchRoom === group.room;
+                        return (
+                          <button
+                            key={group.room}
+                            type="button"
+                            onClick={() => loadRoomIntoBatch(group.room)}
+                            className={`px-3 py-1.5 rounded-xl border text-xs font-semibold whitespace-nowrap shrink-0 transition-colors ${
+                              active
+                                ? 'bg-violet-600 text-white border-violet-600'
+                                : 'bg-[#FAF8FF] dark:bg-slate-950 text-slate-700 dark:text-slate-200 border-[#E5E0F5] dark:border-slate-700 hover:border-violet-400'
+                            }`}
+                          >
+                            P.{group.room} ({group.patients.length})
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+                )}
+
+                {!isRoomBatchMode && (
+                  <QuickPatientPicker
+                    source="present"
+                    label="Chọn từ bệnh nhân hiện diện"
+                    onSelect={handlePickNewPatient}
+                  />
+                )}
 
                 <div className="space-y-2.5">
-                  {rows.map((r, idx) => (
-                    <div
-                      key={idx}
-                      className="p-2.5 sm:p-3.5 rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50/50 dark:bg-slate-950/40 space-y-2"
-                    >
-                      <div className="flex items-center justify-between">
-                        <span className="text-xs font-semibold text-slate-500">Bệnh nhân #{idx + 1}</span>
-                        {rows.length > 1 && (
-                          <button
-                            type="button"
-                            onClick={() => setRows((prev) => prev.filter((_, i) => i !== idx))}
-                            className="text-xs text-red-600 hover:underline"
-                          >
-                            Xóa dòng
-                          </button>
+                  {rows.map((r, idx) => {
+                    const filled = rowHasMeasurement(r);
+                    return (
+                      <div
+                        key={r.id || idx}
+                        className={`p-2.5 sm:p-3.5 rounded-xl border space-y-2 transition-colors ${
+                          isRoomBatchMode && filled
+                            ? 'border-violet-300 dark:border-violet-700 bg-[#F7F4FF] dark:bg-violet-950/20'
+                            : 'border-slate-200 dark:border-slate-800 bg-slate-50/50 dark:bg-slate-950/40'
+                        }`}
+                      >
+                        <div className="flex items-center justify-between gap-2">
+                          {isRoomBatchMode ? (
+                            <div className="min-w-0 flex items-baseline gap-2">
+                              <span className="text-sm font-bold text-slate-900 dark:text-slate-100 truncate">
+                                {r.patientName}
+                              </span>
+                              <span className="text-xs font-mono text-violet-600 dark:text-violet-400 shrink-0">
+                                P.{r.room}
+                              </span>
+                            </div>
+                          ) : (
+                            <span className="text-xs font-semibold text-slate-500">
+                              Bệnh nhân #{idx + 1}
+                            </span>
+                          )}
+                          {rows.length > 1 && (
+                            <button
+                              type="button"
+                              onClick={() => setRows((prev) => prev.filter((_, i) => i !== idx))}
+                              className="text-xs text-red-600 hover:underline shrink-0"
+                            >
+                              Bỏ qua
+                            </button>
+                          )}
+                        </div>
+
+                        {!isRoomBatchMode && (
+                          <div className="grid grid-cols-12 gap-2">
+                            <AutoExpandField
+                              required
+                              value={r.patientName}
+                              onChange={(e) => updateRow(idx, 'patientName', e.target.value)}
+                              placeholder="Họ tên bệnh nhân *"
+                              className="col-span-8 h-9 px-2.5 sm:px-3 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-sm text-slate-900 dark:text-slate-100"
+                            />
+                            <AutoExpandField
+                              value={r.room}
+                              onChange={(e) => updateRow(idx, 'room', e.target.value)}
+                              placeholder="Phòng"
+                              className="col-span-4 h-9 px-2.5 sm:px-3 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-xs sm:text-sm font-mono text-slate-900 dark:text-slate-100"
+                            />
+                          </div>
                         )}
-                      </div>
 
-                      <div className="grid grid-cols-12 gap-2">
+                        <div className="grid grid-cols-4 gap-1.5 sm:gap-2">
+                          <label className="space-y-0.5">
+                            <span className="block text-[10px] font-medium text-slate-500 dark:text-slate-400 px-0.5">
+                              HA
+                            </span>
+                            <input
+                              type="text"
+                              value={r.bloodPressure}
+                              onChange={(e) => updateRow(idx, 'bloodPressure', e.target.value)}
+                              placeholder="120/80"
+                              className="w-full h-10 px-2 sm:px-2.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-xs sm:text-sm font-mono text-slate-900 dark:text-slate-100"
+                            />
+                          </label>
+                          <label className="space-y-0.5">
+                            <span className="block text-[10px] font-medium text-slate-500 dark:text-slate-400 px-0.5">
+                              Mạch
+                            </span>
+                            <input
+                              type="text"
+                              inputMode="numeric"
+                              value={r.pulse}
+                              onChange={(e) => updateRow(idx, 'pulse', e.target.value)}
+                              placeholder="80"
+                              className="w-full h-10 px-2 sm:px-2.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-xs sm:text-sm font-mono text-slate-900 dark:text-slate-100"
+                            />
+                          </label>
+                          <label className="space-y-0.5">
+                            <span className="block text-[10px] font-medium text-slate-500 dark:text-slate-400 px-0.5">
+                              Nhiệt
+                            </span>
+                            <input
+                              type="text"
+                              inputMode="decimal"
+                              value={r.temperature}
+                              onChange={(e) => updateRow(idx, 'temperature', e.target.value)}
+                              placeholder="37"
+                              className="w-full h-10 px-2 sm:px-2.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-xs sm:text-sm font-mono text-slate-900 dark:text-slate-100"
+                            />
+                          </label>
+                          <label className="space-y-0.5">
+                            <span className="block text-[10px] font-medium text-slate-500 dark:text-slate-400 px-0.5">
+                              SpO2
+                            </span>
+                            <input
+                              type="text"
+                              inputMode="numeric"
+                              value={r.spo2}
+                              onChange={(e) => updateRow(idx, 'spo2', e.target.value)}
+                              placeholder="98"
+                              className="w-full h-10 px-2 sm:px-2.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-xs sm:text-sm font-mono text-slate-900 dark:text-slate-100"
+                            />
+                          </label>
+                        </div>
+
                         <AutoExpandField
-                          required
-                          value={r.patientName}
-                          onChange={(e) => updateRow(idx, 'patientName', e.target.value)}
-                          placeholder="Họ tên bệnh nhân *"
-                          className="col-span-8 h-9 px-2.5 sm:px-3 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-sm text-slate-900 dark:text-slate-100"
-                        />
-                        <AutoExpandField
-                          value={r.room}
-                          onChange={(e) => updateRow(idx, 'room', e.target.value)}
-                          placeholder="Phòng"
-                          className="col-span-4 h-9 px-2.5 sm:px-3 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-xs sm:text-sm font-mono text-slate-900 dark:text-slate-100"
+                          allowNewlines
+                          value={r.note}
+                          onChange={(e) => updateRow(idx, 'note', e.target.value)}
+                          placeholder="Ghi chú (nếu có)"
+                          className="w-full h-9 px-2.5 sm:px-3 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-xs text-slate-900 dark:text-slate-100"
                         />
                       </div>
-
-                      <div className="grid grid-cols-4 gap-1.5 sm:gap-2">
-                        <AutoExpandField
-                          value={r.bloodPressure}
-                          onChange={(e) => updateRow(idx, 'bloodPressure', e.target.value)}
-                          placeholder="HA"
-                          className="h-9 px-2 sm:px-3 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-xs sm:text-sm font-mono text-slate-900 dark:text-slate-100"
-                        />
-                        <input
-                          type="text"
-                          value={r.pulse}
-                          onChange={(e) => updateRow(idx, 'pulse', e.target.value)}
-                          placeholder="Mạch"
-                          className="h-9 px-2 sm:px-3 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-xs sm:text-sm font-mono text-slate-900 dark:text-slate-100"
-                        />
-                        <input
-                          type="text"
-                          value={r.temperature}
-                          onChange={(e) => updateRow(idx, 'temperature', e.target.value)}
-                          placeholder="Nhiệt"
-                          className="h-9 px-2 sm:px-3 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-xs sm:text-sm font-mono text-slate-900 dark:text-slate-100"
-                        />
-                        <input
-                          type="text"
-                          value={r.spo2}
-                          onChange={(e) => updateRow(idx, 'spo2', e.target.value)}
-                          placeholder="SpO2"
-                          className="h-9 px-2 sm:px-3 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-xs sm:text-sm font-mono text-slate-900 dark:text-slate-100"
-                        />
-                      </div>
-
-                      <AutoExpandField
-                        allowNewlines
-                        value={r.note}
-                        onChange={(e) => updateRow(idx, 'note', e.target.value)}
-                        placeholder="Ghi chú (nếu có)"
-                        className="w-full h-9 px-2.5 sm:px-3 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-xs text-slate-900 dark:text-slate-100"
-                      />
-                    </div>
-                  ))}
+                    );
+                  })}
                 </div>
 
                 <button
                   type="button"
-                  onClick={() => setRows((prev) => [...prev, emptyRow()])}
+                  onClick={() => {
+                    setIsRoomBatchMode(false);
+                    setRows((prev) => [...prev, emptyRow()]);
+                  }}
                   className="w-full h-9 sm:h-10 rounded-xl border border-dashed border-slate-300 dark:border-slate-700 text-xs font-semibold text-slate-600 dark:text-slate-300 hover:border-violet-500 hover:text-violet-600 dark:hover:text-violet-400 inline-flex items-center justify-center gap-1.5"
                 >
                   <Plus className="w-4 h-4" />
@@ -662,11 +858,17 @@ export default function DailyVitalSignsManagement() {
                 </button>
                 <button
                   type="submit"
-                  disabled={saving}
+                  disabled={saving || (isRoomBatchMode && readyToSaveCount === 0)}
                   className="h-9 sm:h-10 px-5 rounded-xl bg-violet-600 hover:bg-violet-700 dark:bg-violet-500 dark:hover:bg-violet-400 text-white text-sm font-semibold inline-flex items-center gap-1.5 disabled:opacity-50"
                 >
                   <Save className="w-4 h-4" />
-                  <span>{saving ? 'Đang lưu...' : 'Lưu cữ đo'}</span>
+                  <span>
+                    {saving
+                      ? 'Đang lưu...'
+                      : readyToSaveCount > 0
+                        ? `Lưu cữ đo (${readyToSaveCount} BN)`
+                        : 'Lưu cữ đo'}
+                  </span>
                 </button>
               </div>
             </form>

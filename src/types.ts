@@ -180,6 +180,8 @@ export interface CriticalPatient {
   diagnosis: string;
   note: string;
   createdAt: string; // ISO string
+  updatedAt?: string;
+  updatedBy?: string;
 }
 
 export type PresentPatientStatus = 'active' | 'discharged';
@@ -203,9 +205,29 @@ export interface PresentPatient {
   transferReportSyncedDate?: string;
   admittedAt: string; // YYYY-MM-DDTHH:mm or ISO
   dischargedAt?: string; // ISO string when marked discharged
-  removeAt?: string; // ISO string for 08:00 next day
+  removeAt?: string; // ISO string for scheduled discharge/transfer removal time
   createdAt: string; // ISO string
   updatedAt?: string;
+  updatedBy?: string;
+}
+
+export interface DischargedArchiveRecord {
+  id: string;
+  sourcePresentId: string;
+  patientName: string;
+  room: string;
+  birthYear?: string;
+  age?: string;
+  doctor?: string;
+  diagnosis?: string;
+  note?: string;
+  disposition: PresentDisposition;
+  transferTo?: string;
+  transferReason?: string;
+  admittedAt?: string;
+  dischargedAt?: string;
+  archivedAt: string; // ISO string when moved to archive
+  archivedDate: string; // YYYY-MM-DD for quick grouping/sorting
 }
 
 export interface BGPatient {

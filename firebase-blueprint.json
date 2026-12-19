@@ -285,6 +285,53 @@
         "createdAt": { "type": "string", "format": "date-time" }
       },
       "required": ["id", "patientName", "age", "room", "doctor", "diagnosis", "createdAt"]
+    },
+    "PresentPatient": {
+      "title": "PresentPatient",
+      "description": "An inpatient currently tracked on the ward",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string" },
+        "sourceNewVitalId": { "type": "string" },
+        "patientName": { "type": "string" },
+        "room": { "type": "string" },
+        "birthYear": { "type": "string" },
+        "age": { "type": "string" },
+        "doctor": { "type": "string" },
+        "diagnosis": { "type": "string" },
+        "note": { "type": "string" },
+        "status": { "type": "string", "enum": ["active", "discharged"] },
+        "disposition": { "type": "string", "enum": ["discharge", "transfer_dept", "transfer_hosp"] },
+        "admittedAt": { "type": "string" },
+        "dischargedAt": { "type": "string" },
+        "removeAt": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "patientName", "room", "status", "admittedAt", "createdAt"]
+    },
+    "DischargedArchive": {
+      "title": "DischargedArchive",
+      "description": "Archived discharged or transferred inpatient record for readmission lookup",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string" },
+        "sourcePresentId": { "type": "string" },
+        "patientName": { "type": "string" },
+        "room": { "type": "string" },
+        "birthYear": { "type": "string" },
+        "age": { "type": "string" },
+        "doctor": { "type": "string" },
+        "diagnosis": { "type": "string" },
+        "note": { "type": "string" },
+        "disposition": { "type": "string", "enum": ["discharge", "transfer_dept", "transfer_hosp"] },
+        "transferTo": { "type": "string" },
+        "transferReason": { "type": "string" },
+        "admittedAt": { "type": "string" },
+        "dischargedAt": { "type": "string" },
+        "archivedAt": { "type": "string", "format": "date-time" },
+        "archivedDate": { "type": "string", "format": "date" }
+      },
+      "required": ["id", "sourcePresentId", "patientName", "room", "disposition", "archivedAt", "archivedDate"]
     }
   },
   "firestore": {
@@ -306,6 +353,8 @@
     "/app_settings/settings": { "schema": { "$ref": "AppSettings" }, "description": "Application settings" },
     "/user_settings/{userId}": { "schema": { "$ref": "UserSettings" }, "description": "User specific settings" },
     "/daily_vital_signs/{id}": { "schema": { "$ref": "DailyVitalSign" }, "description": "Daily vital sign measurements" },
-    "/critical_patients/{id}": { "schema": { "$ref": "CriticalPatient" }, "description": "Critical patients" }
+    "/critical_patients/{id}": { "schema": { "$ref": "CriticalPatient" }, "description": "Critical patients" },
+    "/present_patients/{id}": { "schema": { "$ref": "PresentPatient" }, "description": "Current ward inpatients" },
+    "/discharged_archive/{id}": { "schema": { "$ref": "DischargedArchive" }, "description": "Archived discharged/transferred patients" }
   }
 }

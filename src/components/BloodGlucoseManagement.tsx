@@ -1,7 +1,7 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { collection, deleteDoc, doc, getDocs, query, setDoc, where } from 'firebase/firestore';
+import { collection, deleteDoc, doc, getDocs, query, setDoc, where, writeBatch } from 'firebase/firestore';
 import { format, parseISO } from 'date-fns';
-import { Plus, Search, ChevronRight, Edit2, Trash2, X, ImageDown } from 'lucide-react';
+import { Plus, Search, ChevronRight, Edit2, Trash2, X, ImageDown, ListChecks, Save } from 'lucide-react';
 import { db } from '../firebase';
 import { useWardData } from '../context/WardDataContext';
 import { useToast } from '../context/ToastContext';
@@ -52,6 +52,24 @@ export default function BloodGlucoseManagement() {
   const [exportFetching, setExportFetching] = useState(false);
   const [exportImage, setExportImage] = useState<GeneratedExportImage | null>(null);
   const [exportGenerating, setExportGenerating] = useState(false);
+
+  const [showBatchModal, setShowBatchModal] = useState(false);
+  const [batchDate, setBatchDate] = useState(format(new Date(), 'yyyy-MM-dd'));
+  const [batchSlot, setBatchSlot] = useState<Exclude<BGSlotId, 'other'>>('06:00');
+  const [batchRows, setBatchRows] = useState<
+    {
+      patientId: string;
+      patientName: string;
+      room: string;
+      existingId?: string;
+      testResult: string;
+      insulinType: string;
+      dose: string;
+      note: string;
+    }[]
+  >([]);
+  const [batchSaving, setBatchSaving] = useState(false);
+  const batchLock = useSubmitLock();
 
   const applyPrefill = (p: PatientPrefill) => {
     setName(p.patientName || '');
@@ -218,6 +236,118 @@ export default function BloodGlucoseManagement() {
     setShowExportModal(true);
   };
 
+  const getDefaultSlotByHour = (): Exclude<BGSlotId, 'other'> => {
+    const h = new Date().getHours();
+    if (h < 9) return '06:00';
+    if (h < 14) return '11:00';
+    if (h < 19) return '17:00';
+    return '21:00';
+  };
+
+  const populateBatchRows = (slot: Exclude<BGSlotId, 'other'>, dateStr: string) => {
+    const todayKey = format(new Date(), 'yyyy-MM-dd');
+    const isToday = dateStr === todayKey;
+    const sorted = [...bgPatients].sort((a, b) => {
+      const rCmp = (a.room || '').localeCompare(b.room || '', 'vi', { numeric: true });
+      if (rCmp !== 0) return rCmp;
+      return (a.name || '').localeCompare(b.name || '', 'vi');
+    });
+    setBatchRows(
+      sorted.map((p) => {
+        const existing = isToday ? recordsByPatientSlot[p.id]?.[slot] : undefined;
+        return {
+          patientId: p.id,
+          patientName: p.name,
+          room: p.room || '',
+          existingId: existing?.id,
+          testResult:
+            existing?.testResult !== undefined && existing?.testResult !== ''
+              ? String(existing.testResult)
+              : '',
+          insulinType: existing?.insulinType || '',
+          dose:
+            existing?.dose !== undefined && existing?.dose !== '' ? String(existing.dose) : '',
+          note: existing?.note || '',
+        };
+      })
+    );
+  };
+
+  const openBatchModal = () => {
+    const todayStr = format(new Date(), 'yyyy-MM-dd');
+    const slot = getDefaultSlotByHour();
+    setBatchDate(todayStr);
+    setBatchSlot(slot);
+    populateBatchRows(slot, todayStr);
+    setShowBatchModal(true);
+  };
+
+  const updateBatchRow = (
+    patientId: string,
+    field: 'testResult' | 'insulinType' | 'dose' | 'note',
+    value: string
+  ) => {
+    setBatchRows((prev) =>
+      prev.map((row) => (row.patientId === patientId ? { ...row, [field]: value } : row))
+    );
+  };
+
+  const batchFilledCount = useMemo(
+    () =>
+      batchRows.filter(
+        (r) => r.testResult.trim() || r.insulinType.trim() || r.dose.trim() || r.note.trim()
+      ).length,
+    [batchRows]
+  );
+
+  const handleSaveBatch = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const toSave = batchRows.filter(
+      (r) => r.testResult.trim() || r.insulinType.trim() || r.dose.trim() || r.note.trim()
+    );
+    if (toSave.length === 0) {
+      showToast('Nhập ít nhất 1 chỉ số đường huyết hoặc Insulin để lưu.', 'error');
+      return;
+    }
+
+    await batchLock.runWithLock(async () => {
+      setBatchSaving(true);
+      try {
+        const batch = writeBatch(db);
+        const nowIso = new Date().toISOString();
+        toSave.forEach((r) => {
+          const docId = r.existingId || createDraftDocId('bg_records');
+          const parsedVal =
+            r.testResult.trim() === '' ? '' : Number(r.testResult.replace(',', '.'));
+          const parsedDose = r.dose.trim() === '' ? '' : Number(r.dose.replace(',', '.'));
+          batch.set(
+            doc(db, 'bg_records', docId),
+            {
+              patientId: r.patientId,
+              date: batchDate,
+              time: batchSlot,
+              slotType: batchSlot,
+              testResult: parsedVal === '' || isNaN(parsedVal) ? '' : parsedVal,
+              insulinType: r.insulinType.trim(),
+              dose: parsedDose === '' || isNaN(parsedDose) ? '' : parsedDose,
+              note: r.note.trim(),
+              createdAt: nowIso,
+            },
+            { merge: true }
+          );
+        });
+        await batch.commit();
+        showToast(`Đã lưu ${toSave.length} BN cữ ${batchSlot} (${batchDate}).`);
+        setShowBatchModal(false);
+      } catch (err) {
+        console.error(err);
+        showToast('Không thể lưu danh sách đường huyết.', 'error');
+      } finally {
+        setBatchSaving(false);
+      }
+    });
+  };
+
   if (selectedPatient) {
     return (
       <BloodGlucoseDetail
@@ -301,6 +431,17 @@ export default function BloodGlucoseManagement() {
         </h2>
 
         <div className="flex flex-wrap items-center gap-2">
+          {bgPatients.length > 0 && (
+            <button
+              type="button"
+              onClick={openBatchModal}
+              className="min-h-[40px] px-3.5 rounded-xl border border-[#DFD8FA] dark:border-violet-800 bg-white dark:bg-[#111325] hover:border-violet-400 text-violet-700 dark:text-violet-300 text-xs sm:text-sm font-semibold inline-flex items-center gap-1.5 whitespace-nowrap transition-colors"
+            >
+              <ListChecks className="w-4 h-4" />
+              <span>Nhập theo cữ</span>
+            </button>
+          )}
+
           <button
             type="button"
             onClick={openExportModal}
@@ -619,6 +760,204 @@ export default function BloodGlucoseManagement() {
                   className="h-9 sm:h-10 px-5 rounded-xl bg-violet-600 hover:bg-violet-700 dark:bg-violet-500 dark:hover:bg-violet-400 text-white text-sm font-semibold disabled:opacity-50"
                 >
                   {saving ? 'Đang lưu...' : 'Lưu'}
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {/* Batch Blood Glucose Entry Modal by Slot */}
+      {showBatchModal && (
+        <div className="fixed inset-0 z-50 flex items-end sm:items-center justify-center sm:p-4">
+          <div
+            className="fixed inset-0 bg-slate-950/50 backdrop-blur-[2px]"
+            onClick={() => setShowBatchModal(false)}
+          />
+          <div className="relative z-10 w-full sm:max-w-2xl max-h-[90dvh] bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-t-3xl sm:rounded-2xl flex flex-col overflow-hidden">
+            <div className="px-4 sm:px-5 py-3 border-b border-slate-200 dark:border-slate-800 flex items-center justify-between shrink-0">
+              <h3 className="text-sm sm:text-base font-bold text-slate-900 dark:text-slate-100">
+                Nhập đường huyết hàng loạt theo cữ
+              </h3>
+              <button
+                type="button"
+                onClick={() => setShowBatchModal(false)}
+                className="p-1 text-slate-400 hover:text-slate-700 dark:hover:text-slate-200"
+              >
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+
+            <form onSubmit={handleSaveBatch} className="flex-1 min-h-0 flex flex-col overflow-hidden">
+              <div className="p-3.5 sm:p-5 overflow-y-auto space-y-3 flex-1 min-h-0">
+                <div className="flex flex-col sm:flex-row sm:items-end gap-2.5">
+                  <div className="sm:w-44">
+                    <label className="block text-[11px] sm:text-xs font-medium text-slate-600 dark:text-slate-400 mb-1">
+                      Ngày đo
+                    </label>
+                    <input
+                      type="date"
+                      required
+                      value={batchDate}
+                      onChange={(e) => {
+                        const nextDate = e.target.value;
+                        setBatchDate(nextDate);
+                        populateBatchRows(batchSlot, nextDate);
+                      }}
+                      className="w-full h-10 px-3 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 text-sm font-mono text-slate-900 dark:text-slate-100"
+                    />
+                  </div>
+                  <div className="flex-1 space-y-1">
+                    <span className="block text-[11px] sm:text-xs font-medium text-slate-600 dark:text-slate-400">
+                      Cữ đo (tự bỏ qua dòng để trống)
+                    </span>
+                    <div className="grid grid-cols-4 gap-1.5">
+                      {(['06:00', '11:00', '17:00', '21:00'] as Exclude<BGSlotId, 'other'>[]).map(
+                        (slot) => (
+                          <button
+                            key={slot}
+                            type="button"
+                            onClick={() => {
+                              setBatchSlot(slot);
+                              populateBatchRows(slot, batchDate);
+                            }}
+                            className={`h-10 rounded-xl border text-xs sm:text-sm font-mono font-semibold transition-colors ${
+                              batchSlot === slot
+                                ? 'bg-violet-600 text-white border-violet-600'
+                                : 'bg-[#FAF8FF] dark:bg-slate-950 text-slate-700 dark:text-slate-200 border-[#E5E0F5] dark:border-slate-700 hover:border-violet-400'
+                            }`}
+                          >
+                            {slot}
+                          </button>
+                        )
+                      )}
+                    </div>
+                  </div>
+                </div>
+
+                <div className="space-y-2">
+                  {batchRows.map((row) => {
+                    const hasValue = Boolean(
+                      row.testResult.trim() ||
+                        row.insulinType.trim() ||
+                        row.dose.trim() ||
+                        row.note.trim()
+                    );
+                    const numericVal = Number(row.testResult.replace(',', '.'));
+                    const level =
+                      row.testResult.trim() !== '' && !isNaN(numericVal)
+                        ? getBGLevel(numericVal)
+                        : null;
+                    return (
+                      <div
+                        key={row.patientId}
+                        className={`p-3 rounded-xl border space-y-2 transition-colors ${
+                          hasValue
+                            ? 'border-violet-300 dark:border-violet-700 bg-[#F7F4FF] dark:bg-violet-950/20'
+                            : 'border-slate-200 dark:border-slate-800 bg-slate-50/50 dark:bg-slate-950/40'
+                        }`}
+                      >
+                        <div className="flex items-center justify-between gap-2">
+                          <div className="min-w-0 flex items-baseline gap-2">
+                            <span className="text-sm font-bold text-slate-900 dark:text-slate-100 truncate">
+                              {row.patientName}
+                            </span>
+                            {row.room && (
+                              <span className="text-xs font-mono text-violet-600 dark:text-violet-400 shrink-0">
+                                P.{row.room}
+                              </span>
+                            )}
+                          </div>
+                          {row.existingId && (
+                            <span className="text-[10px] font-medium text-emerald-700 dark:text-emerald-400 shrink-0">
+                              Đã có số đo
+                            </span>
+                          )}
+                        </div>
+
+                        <div className="grid grid-cols-12 gap-1.5 sm:gap-2">
+                          <label className="col-span-4 space-y-0.5">
+                            <span className="block text-[10px] font-medium text-slate-500 dark:text-slate-400 px-0.5">
+                              ĐH (mmol/L)
+                            </span>
+                            <input
+                              type="text"
+                              inputMode="decimal"
+                              value={row.testResult}
+                              onChange={(e) =>
+                                updateBatchRow(row.patientId, 'testResult', e.target.value)
+                              }
+                              placeholder="VD: 7.5"
+                              className={`w-full h-10 px-2.5 rounded-lg border text-sm font-mono ${
+                                level && level !== 'empty' && level !== 'target'
+                                  ? `${getBGLevelClasses(level).pillBg} ${getBGLevelClasses(level).text} border-current/30 font-semibold`
+                                  : 'bg-white dark:bg-slate-900 border-slate-200 dark:border-slate-700 text-slate-900 dark:text-slate-100'
+                              }`}
+                            />
+                          </label>
+                          <label className="col-span-5 space-y-0.5">
+                            <span className="block text-[10px] font-medium text-slate-500 dark:text-slate-400 px-0.5">
+                              Loại Insulin
+                            </span>
+                            <input
+                              type="text"
+                              value={row.insulinType}
+                              onChange={(e) =>
+                                updateBatchRow(row.patientId, 'insulinType', e.target.value)
+                              }
+                              placeholder="Actrapid..."
+                              className="w-full h-10 px-2.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-xs sm:text-sm text-slate-900 dark:text-slate-100"
+                            />
+                          </label>
+                          <label className="col-span-3 space-y-0.5">
+                            <span className="block text-[10px] font-medium text-slate-500 dark:text-slate-400 px-0.5">
+                              Liều (UI)
+                            </span>
+                            <input
+                              type="text"
+                              inputMode="decimal"
+                              value={row.dose}
+                              onChange={(e) => updateBatchRow(row.patientId, 'dose', e.target.value)}
+                              placeholder="8"
+                              className="w-full h-10 px-2 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-sm font-mono text-slate-900 dark:text-slate-100"
+                            />
+                          </label>
+                        </div>
+
+                        <input
+                          type="text"
+                          value={row.note}
+                          onChange={(e) => updateBatchRow(row.patientId, 'note', e.target.value)}
+                          placeholder="Ghi chú (nếu có)"
+                          className="w-full h-9 px-2.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-xs text-slate-900 dark:text-slate-100"
+                        />
+                      </div>
+                    );
+                  })}
+                </div>
+              </div>
+
+              <div className="px-4 sm:px-5 py-2.5 sm:py-3 border-t border-slate-100 dark:border-slate-800 bg-white dark:bg-slate-900 flex justify-end gap-2 shrink-0 pb-safe">
+                <button
+                  type="button"
+                  onClick={() => setShowBatchModal(false)}
+                  className="h-10 px-4 rounded-xl text-sm font-medium text-slate-600 dark:text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800"
+                >
+                  Hủy
+                </button>
+                <button
+                  type="submit"
+                  disabled={batchSaving || batchFilledCount === 0}
+                  className="h-10 px-5 rounded-xl bg-violet-600 hover:bg-violet-700 dark:bg-violet-500 dark:hover:bg-violet-400 text-white text-sm font-semibold inline-flex items-center gap-1.5 disabled:opacity-50"
+                >
+                  <Save className="w-4 h-4" />
+                  <span>
+                    {batchSaving
+                      ? 'Đang lưu...'
+                      : batchFilledCount > 0
+                        ? `Lưu cữ ${batchSlot} (${batchFilledCount} BN)`
+                        : `Lưu cữ ${batchSlot}`}
+                  </span>
                 </button>
               </div>
             </form>

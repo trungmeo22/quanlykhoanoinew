@@ -15,12 +15,14 @@ import {
   Users,
   Save,
   Check,
+  Archive,
+  RefreshCw,
 } from 'lucide-react';
 import { db, handleFirestoreError, OperationType } from '../firebase';
 import { useWardData } from '../context/WardDataContext';
 import { useToast } from '../context/ToastContext';
 import { useConfirmDelete } from '../context/ConfirmDeleteContext';
-import { BGRecord, PresentDisposition, PresentPatient } from '../types';
+import { BGRecord, DischargedArchiveRecord, PresentDisposition, PresentPatient } from '../types';
 import { normalizeName } from '../utils/clinicalAlerts';
 import {
   BG_SLOTS,
@@ -39,7 +41,7 @@ import { AutoExpandField } from './AutoExpandField';
 import { DateTime24Input, Time24Input } from './Time24Input';
 import { createDraftDocId, useSubmitLock } from '../hooks/useSubmitGuard';
 
-type StatusFilter = 'ALL' | 'active' | 'discharged';
+type StatusFilter = 'ALL' | 'active' | 'discharged' | 'archive';
 
 export default function PresentPatientsManagement() {
   const {
@@ -50,6 +52,11 @@ export default function PresentPatientsManagement() {
     newVitals,
     dailyVitals,
     bgPatients,
+    dischargedArchive,
+    archiveLoaded,
+    archiveLoading,
+    loadDischargedArchive,
+    readmitFromArchive,
     savePresentPatient,
     markPresentPatientDischarged,
     undoPresentPatientDischarge,
@@ -63,6 +70,13 @@ export default function PresentPatientsManagement() {
 
   const [search, setSearch] = useState('');
   const [statusFilter, setStatusFilter] = useState<StatusFilter>('ALL');
+  const [doctorFilter, setDoctorFilter] = useState('ALL');
+  const [roomFilter, setRoomFilter] = useState('ALL');
+  const [readmitTarget, setReadmitTarget] = useState<DischargedArchiveRecord | null>(null);
+  const [readmitRoom, setReadmitRoom] = useState('');
+  const [readmitDoctor, setReadmitDoctor] = useState('');
+  const [readmitting, setReadmitting] = useState(false);
+  const readmitLock = useSubmitLock();
   const [syncingNew, setSyncingNew] = useState(false);
   const syncLock = useSubmitLock();
 
@@ -292,10 +306,42 @@ export default function PresentPatientsManagement() {
     }).length;
   }, [newPatients24h, presentPatients]);
 
+  useEffect(() => {
+    if (statusFilter === 'archive') {
+      loadDischargedArchive();
+    }
+  }, [statusFilter, loadDischargedArchive]);
+
+  const doctorOptions = useMemo(() => {
+    const set = new Set<string>();
+    presentPatients.forEach((p) => {
+      const d = (p.doctor || '').trim();
+      if (d) set.add(d);
+    });
+    return Array.from(set).sort((a, b) => a.localeCompare(b, 'vi'));
+  }, [presentPatients]);
+
+  const roomOptions = useMemo(() => {
+    const set = new Set<string>();
+    presentPatients.forEach((p) => {
+      const r = (p.room || '').trim();
+      if (r) set.add(r);
+    });
+    return Array.from(set).sort((a, b) => a.localeCompare(b, 'vi', { numeric: true }));
+  }, [presentPatients]);
+
   const filtered = useMemo(() => {
     const q = search.trim().toLowerCase();
     return presentPatients.filter((p) => {
-      if (statusFilter !== 'ALL' && p.status !== statusFilter) return false;
+      if (statusFilter !== 'ALL' && statusFilter !== 'archive' && p.status !== statusFilter) {
+        return false;
+      }
+      if (doctorFilter !== 'ALL' && (p.doctor || '').trim() !== doctorFilter) {
+        return false;
+      }
+      if (roomFilter !== 'ALL' && (p.room || '').trim() !== roomFilter) {
+        return false;
+      }
       if (!q) return true;
       return (
         p.patientName?.toLowerCase().includes(q) ||
@@ -305,7 +351,48 @@ export default function PresentPatientsManagement() {
         p.note?.toLowerCase().includes(q)
       );
     });
-  }, [presentPatients, search, statusFilter]);
+  }, [presentPatients, search, statusFilter, doctorFilter, roomFilter]);
+
+  const filteredArchive = useMemo(() => {
+    const q = search.trim().toLowerCase();
+    if (!q) return dischargedArchive;
+    return dischargedArchive.filter(
+      (a) =>
+        a.patientName?.toLowerCase().includes(q) ||
+        a.room?.toLowerCase().includes(q) ||
+        a.doctor?.toLowerCase().includes(q) ||
+        a.diagnosis?.toLowerCase().includes(q) ||
+        a.transferTo?.toLowerCase().includes(q)
+    );
+  }, [dischargedArchive, search]);
+
+  const openReadmitModal = (record: DischargedArchiveRecord) => {
+    setReadmitTarget(record);
+    setReadmitRoom(record.room || '');
+    setReadmitDoctor(record.doctor || '');
+  };
+
+  const handleConfirmReadmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!readmitTarget) return;
+    await readmitLock.runWithLock(async () => {
+      setReadmitting(true);
+      try {
+        await readmitFromArchive(readmitTarget, {
+          room: readmitRoom,
+          doctor: readmitDoctor,
+        });
+        showToast(`Đã tái nhập viện cho ${readmitTarget.patientName}.`);
+        setReadmitTarget(null);
+        setStatusFilter('active');
+      } catch (err) {
+        console.error(err);
+        showToast('Không thể tái nhập viện bệnh nhân.', 'error');
+      } finally {
+        setReadmitting(false);
+      }
+    });
+  };
 
   const openAddPatient = () => {
     setEditingPatient(null);
@@ -681,43 +768,201 @@ export default function PresentPatientsManagement() {
         </div>
       </div>
 
-      {/* Search & Segmented Filter */}
-      <div className="bg-white dark:bg-[#111325] border border-[#EAE6F6] dark:border-[#242640] rounded-2xl p-3 sm:p-3.5 flex flex-col sm:flex-row sm:items-center gap-2.5">
-        <div className="relative flex-1">
-          <Search className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
-          <input
-            type="text"
-            value={search}
-            onChange={(e) => setSearch(e.target.value)}
-            placeholder="Tìm bệnh nhân, số phòng, bác sĩ, chẩn đoán..."
-            className="w-full h-10 pl-10 pr-4 rounded-xl border border-[#E5E0F5] dark:border-slate-700 bg-[#FAF8FF] dark:bg-slate-950 text-sm text-slate-900 dark:text-slate-100 focus:outline-none focus:border-violet-500"
-          />
+      {/* Search, Doctor/Room Filters & Segmented Status Tabs */}
+      <div className="bg-white dark:bg-[#111325] border border-[#EAE6F6] dark:border-[#242640] rounded-2xl p-3 sm:p-3.5 space-y-2.5">
+        <div className="flex flex-col lg:flex-row lg:items-center gap-2.5">
+          <div className="relative flex-1">
+            <Search className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+            <input
+              type="text"
+              value={search}
+              onChange={(e) => setSearch(e.target.value)}
+              placeholder={
+                statusFilter === 'archive'
+                  ? 'Tìm BN đã ra viện / chuyển khoa để tái nhập...'
+                  : 'Tìm bệnh nhân, số phòng, bác sĩ, chẩn đoán...'
+              }
+              className="w-full h-10 pl-10 pr-4 rounded-xl border border-[#E5E0F5] dark:border-slate-700 bg-[#FAF8FF] dark:bg-slate-950 text-sm text-slate-900 dark:text-slate-100 focus:outline-none focus:border-violet-500"
+            />
+          </div>
+
+          <div className="flex items-center gap-1 p-1 bg-[#EFEAFA] dark:bg-slate-800/80 rounded-xl overflow-x-auto max-w-full self-start lg:self-auto">
+            {[
+              { id: 'ALL' as const, label: `Tất cả (${presentPatients.length})` },
+              { id: 'active' as const, label: `Đang điều trị (${activePresentCount})` },
+              { id: 'discharged' as const, label: `Chờ rời DS (${dischargedCount})` },
+              {
+                id: 'archive' as const,
+                label: archiveLoaded
+                  ? `Lưu trữ (${dischargedArchive.length})`
+                  : 'Lưu trữ ra viện',
+              },
+            ].map((tab) => (
+              <button
+                key={tab.id}
+                type="button"
+                onClick={() => setStatusFilter(tab.id)}
+                className={`px-3 py-1.5 rounded-lg text-xs font-medium whitespace-nowrap transition-colors ${
+                  statusFilter === tab.id
+                    ? 'bg-white dark:bg-slate-900 text-violet-700 dark:text-violet-300 shadow-xs font-semibold'
+                    : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-200'
+                }`}
+              >
+                {tab.label}
+              </button>
+            ))}
+          </div>
         </div>
 
-        <div className="flex items-center gap-1 p-1 bg-[#EFEAFA] dark:bg-slate-800/80 rounded-xl self-start sm:self-auto">
-          {[
-            { id: 'ALL' as const, label: `Tất cả (${presentPatients.length})` },
-            { id: 'active' as const, label: `Đang điều trị (${activePresentCount})` },
-            { id: 'discharged' as const, label: `Chờ rời DS (${dischargedCount})` },
-          ].map((tab) => (
-            <button
-              key={tab.id}
-              type="button"
-              onClick={() => setStatusFilter(tab.id)}
-              className={`px-3 py-1.5 rounded-lg text-xs font-medium whitespace-nowrap transition-colors ${
-                statusFilter === tab.id
-                  ? 'bg-white dark:bg-slate-900 text-violet-700 dark:text-violet-300 shadow-xs font-semibold'
-                  : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-200'
-              }`}
-            >
-              {tab.label}
-            </button>
-          ))}
-        </div>
+        {statusFilter !== 'archive' && (doctorOptions.length > 0 || roomOptions.length > 0) && (
+          <div className="flex flex-wrap items-center gap-2 pt-0.5">
+            {roomOptions.length > 0 && (
+              <select
+                value={roomFilter}
+                onChange={(e) => setRoomFilter(e.target.value)}
+                aria-label="Lọc theo phòng"
+                className="h-9 px-3 rounded-xl border border-[#E5E0F5] dark:border-slate-700 bg-[#FAF8FF] dark:bg-slate-950 text-xs sm:text-sm text-slate-700 dark:text-slate-200 focus:outline-none focus:border-violet-500"
+              >
+                <option value="ALL">Tất cả phòng</option>
+                {roomOptions.map((room) => (
+                  <option key={room} value={room}>
+                    Phòng {room}
+                  </option>
+                ))}
+              </select>
+            )}
+            {doctorOptions.length > 0 && (
+              <select
+                value={doctorFilter}
+                onChange={(e) => setDoctorFilter(e.target.value)}
+                aria-label="Lọc theo bác sĩ điều trị"
+                className="h-9 px-3 rounded-xl border border-[#E5E0F5] dark:border-slate-700 bg-[#FAF8FF] dark:bg-slate-950 text-xs sm:text-sm text-slate-700 dark:text-slate-200 focus:outline-none focus:border-violet-500"
+              >
+                <option value="ALL">Tất cả bác sĩ</option>
+                {doctorOptions.map((docName) => (
+                  <option key={docName} value={docName}>
+                    BS {docName}
+                  </option>
+                ))}
+              </select>
+            )}
+            {(roomFilter !== 'ALL' || doctorFilter !== 'ALL') && (
+              <button
+                type="button"
+                onClick={() => {
+                  setRoomFilter('ALL');
+                  setDoctorFilter('ALL');
+                }}
+                className="h-9 px-3 rounded-xl text-xs font-medium text-violet-700 dark:text-violet-300 hover:bg-[#F3EEFF] dark:hover:bg-violet-950/40"
+              >
+                Xóa bộ lọc
+              </button>
+            )}
+          </div>
+        )}
       </div>
 
-      {/* Patient List */}
-      {filtered.length === 0 ? (
+      {/* Patient List OR Discharged Archive */}
+      {statusFilter === 'archive' ? (
+        <div className="bg-white dark:bg-[#111325] border border-[#EAE6F6] dark:border-[#242640] rounded-2xl overflow-hidden">
+          <div className="px-4 py-2.5 border-b border-[#F1EEF9] dark:border-slate-800 flex items-center justify-between gap-2 bg-[#FAF8FF] dark:bg-slate-950/40">
+            <div className="flex items-center gap-2 text-xs font-medium text-slate-600 dark:text-slate-300">
+              <Archive className="w-4 h-4 text-violet-600 dark:text-violet-400" />
+              <span>Kho lưu trữ bệnh đã ra viện / chuyển khoa (chỉ tải khi mở tab này)</span>
+            </div>
+            <button
+              type="button"
+              disabled={archiveLoading}
+              onClick={() => loadDischargedArchive(true)}
+              className="h-8 px-2.5 rounded-lg border border-[#E5E0F5] dark:border-slate-700 bg-white dark:bg-slate-900 text-xs font-semibold text-slate-700 dark:text-slate-200 hover:border-violet-400 inline-flex items-center gap-1 disabled:opacity-50"
+            >
+              <RefreshCw className={`w-3.5 h-3.5 ${archiveLoading ? 'animate-spin' : ''}`} />
+              <span>Làm mới</span>
+            </button>
+          </div>
+
+          {archiveLoading && !archiveLoaded ? (
+            <div className="p-10 text-center text-sm text-slate-500 dark:text-slate-400">
+              Đang tải kho lưu trữ bệnh đã ra viện...
+            </div>
+          ) : filteredArchive.length === 0 ? (
+            <div className="p-10 text-center space-y-2">
+              <p className="text-sm font-semibold text-slate-800 dark:text-slate-200">
+                {dischargedArchive.length === 0
+                  ? 'Chưa có hồ sơ trong kho lưu trữ ra viện'
+                  : 'Không tìm thấy hồ sơ lưu trữ phù hợp'}
+              </p>
+              <p className="text-xs text-slate-500 dark:text-slate-400">
+                Khi bệnh nhân đến giờ ra viện hoặc chuyển khoa/chuyển viện, hồ sơ sẽ tự động lưu vào đây để tra cứu khi tái nhập viện.
+              </p>
+            </div>
+          ) : (
+            <div className="divide-y divide-[#F1EEF9] dark:divide-slate-800">
+              {filteredArchive.map((item) => {
+                const archivedDt = item.archivedAt ? new Date(item.archivedAt) : null;
+                const archivedLabel =
+                  archivedDt && !isNaN(archivedDt.getTime())
+                    ? format(archivedDt, 'HH:mm dd/MM/yyyy')
+                    : item.archivedDate;
+                const dispLabel =
+                  item.disposition === 'transfer_dept'
+                    ? `Chuyển khoa${item.transferTo ? ` → ${item.transferTo}` : ''}`
+                    : item.disposition === 'transfer_hosp'
+                      ? `Chuyển viện${item.transferTo ? ` → ${item.transferTo}` : ''}`
+                      : 'Ra viện';
+
+                return (
+                  <div
+                    key={item.id}
+                    className="p-3.5 sm:px-5 sm:py-3.5 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2.5"
+                  >
+                    <div className="min-w-0 space-y-0.5">
+                      <div className="flex flex-wrap items-baseline gap-x-2 gap-y-0.5">
+                        <span className="text-sm sm:text-base font-bold text-slate-900 dark:text-slate-100">
+                          {item.patientName}
+                        </span>
+                        <span className="text-xs font-mono font-semibold text-slate-500 dark:text-slate-400">
+                          Phòng {item.room || '—'}
+                        </span>
+                        {(item.age || item.birthYear) && (
+                          <span className="text-xs text-slate-500 dark:text-slate-400 font-mono">
+                            · {item.age ? `${item.age}t` : item.birthYear}
+                          </span>
+                        )}
+                        {item.doctor && (
+                          <span className="text-xs text-slate-500 dark:text-slate-400">
+                            · BS {item.doctor}
+                          </span>
+                        )}
+                      </div>
+                      {item.diagnosis && (
+                        <p className="text-xs text-slate-600 dark:text-slate-300 truncate">
+                          {item.diagnosis}
+                        </p>
+                      )}
+                      <p className="text-[11px] text-slate-500 dark:text-slate-400">
+                        <span className="font-medium text-amber-700 dark:text-amber-400">
+                          {dispLabel}
+                        </span>{' '}
+                        · Lưu lúc {archivedLabel}
+                      </p>
+                    </div>
+
+                    <button
+                      type="button"
+                      onClick={() => openReadmitModal(item)}
+                      className="min-h-[36px] px-3.5 rounded-xl bg-violet-600 hover:bg-violet-700 dark:bg-violet-500 dark:hover:bg-violet-400 text-white text-xs font-semibold inline-flex items-center justify-center gap-1.5 shrink-0 self-start sm:self-auto"
+                    >
+                      <RotateCcw className="w-3.5 h-3.5" />
+                      <span>Tái nhập viện</span>
+                    </button>
+                  </div>
+                );
+              })}
+            </div>
+          )}
+        </div>
+      ) : filtered.length === 0 ? (
         <div className="bg-white dark:bg-[#111325] border border-[#EAE6F6] dark:border-[#242640] rounded-2xl p-10 text-center space-y-3">
           <div className="w-11 h-11 rounded-2xl bg-[#F3EEFF] dark:bg-violet-950/50 text-violet-600 dark:text-violet-400 flex items-center justify-center mx-auto">
             <Users className="w-5 h-5" />
@@ -904,6 +1149,84 @@ export default function PresentPatientsManagement() {
               </div>
             );
           })}
+        </div>
+      )}
+
+      {/* Modal: Readmit from Archive */}
+      {readmitTarget && (
+        <div className="fixed inset-0 z-[70] flex items-end sm:items-center justify-center sm:p-4">
+          <div
+            className="fixed inset-0 bg-slate-950/50 backdrop-blur-[2px]"
+            onClick={() => setReadmitTarget(null)}
+          />
+          <div className="relative z-10 w-full sm:max-w-md bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-t-3xl sm:rounded-2xl overflow-hidden">
+            <div className="px-4 sm:px-5 py-3 border-b border-slate-200 dark:border-slate-800 flex items-center justify-between">
+              <h3 className="text-sm sm:text-base font-bold text-slate-900 dark:text-slate-100">
+                Tái nhập viện
+              </h3>
+              <button
+                type="button"
+                onClick={() => setReadmitTarget(null)}
+                className="p-1 text-slate-400 hover:text-slate-700"
+              >
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+            <form onSubmit={handleConfirmReadmit} className="p-4 sm:p-5 space-y-3">
+              <div className="p-3 rounded-xl bg-[#FAF8FF] dark:bg-slate-950 border border-[#EAE6F6] dark:border-slate-800 space-y-0.5">
+                <p className="text-sm font-bold text-slate-900 dark:text-slate-100">
+                  {readmitTarget.patientName}
+                </p>
+                {readmitTarget.diagnosis && (
+                  <p className="text-xs text-slate-500 dark:text-slate-400">
+                    {readmitTarget.diagnosis}
+                  </p>
+                )}
+              </div>
+              <div className="grid grid-cols-2 gap-2.5">
+                <div>
+                  <label className="block text-xs font-medium text-slate-600 dark:text-slate-400 mb-1">
+                    Phòng mới
+                  </label>
+                  <input
+                    type="text"
+                    value={readmitRoom}
+                    onChange={(e) => setReadmitRoom(e.target.value)}
+                    placeholder="VD: 204"
+                    className="w-full h-10 px-3 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 text-sm font-mono text-slate-900 dark:text-slate-100"
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs font-medium text-slate-600 dark:text-slate-400 mb-1">
+                    BS điều trị
+                  </label>
+                  <input
+                    type="text"
+                    value={readmitDoctor}
+                    onChange={(e) => setReadmitDoctor(e.target.value)}
+                    placeholder="BS phụ trách"
+                    className="w-full h-10 px-3 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 text-sm text-slate-900 dark:text-slate-100"
+                  />
+                </div>
+              </div>
+              <div className="flex justify-end gap-2 pt-2">
+                <button
+                  type="button"
+                  onClick={() => setReadmitTarget(null)}
+                  className="h-10 px-4 rounded-xl text-sm font-medium text-slate-600 dark:text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800"
+                >
+                  Hủy
+                </button>
+                <button
+                  type="submit"
+                  disabled={readmitting}
+                  className="h-10 px-5 rounded-xl bg-violet-600 hover:bg-violet-700 text-white text-sm font-semibold disabled:opacity-50"
+                >
+                  {readmitting ? 'Đang lưu...' : 'Xác nhận tái nhập'}
+                </button>
+              </div>
+            </form>
+          </div>
         </div>
       )}
 

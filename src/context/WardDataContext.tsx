@@ -29,6 +29,7 @@ import {
   DailyVitalSign,
   DelayedTestRecord,
   DischargeRecord,
+  DischargedArchiveRecord,
   DutyReport,
   ErrorReport,
   HolterRecord,
@@ -84,6 +85,12 @@ function writeDismissedNvIds(ids: Set<string>) {
   }
 }
 
+function getActorLabel(): string {
+  const user = auth.currentUser;
+  if (!user) return '';
+  return (user.displayName || user.email || '').trim();
+}
+
 const DEFAULT_TARGETS: ProductivityTargets = {
   ultrasound: 160,
   holterHA: 24,
@@ -129,6 +136,9 @@ interface WardDataContextValue {
   consultations: Consultation[];
   discharges: DischargeRecord[];
   delayedTests: DelayedTestRecord[];
+  dischargedArchive: DischargedArchiveRecord[];
+  archiveLoaded: boolean;
+  archiveLoading: boolean;
   statsReports: DailyStatisticsReport[];
   targets: ProductivityTargets;
   errorReports: ErrorReport[];
@@ -197,6 +207,8 @@ interface WardDataContextValue {
   }) => Promise<void>;
   deletePresentPatient: (id: string) => Promise<void>;
   syncNewPatientsToPresent: () => Promise<number>;
+  loadDischargedArchive: (force?: boolean) => Promise<void>;
+  readmitFromArchive: (record: DischargedArchiveRecord, overrides?: { room?: string; doctor?: string }) => Promise<string>;
   saveCriticalPatient: (
     data: Omit<CriticalPatient, 'id' | 'createdAt'>,
     existing?: CriticalPatient | null,
@@ -234,11 +246,17 @@ export function WardDataProvider({ children }: { children: React.ReactNode }) {
   const errorReportsLoadedRef = useRef(false);
   const statsReportsLoadedRef = useRef(false);
   const targetsLoadedRef = useRef(false);
+  const consultationsFetchedRef = useRef(false);
+  const archiveLoadedRef = useRef(false);
   const quotaToastShownRef = useRef(false);
   const [needFullDutyReports, setNeedFullDutyReports] = useState(false);
-  const [needDailyVitals, setNeedDailyVitals] = useState(false);
-  const [needBgPatients, setNeedBgPatients] = useState(false);
-  const [needBgRecordsToday, setNeedBgRecordsToday] = useState(false);
+  const [archiveLoaded, setArchiveLoaded] = useState(false);
+  const [archiveLoading, setArchiveLoading] = useState(false);
+  const [dischargedArchive, setDischargedArchive] = useState<DischargedArchiveRecord[]>([]);
+  const [holterActiveDocs, setHolterActiveDocs] = useState<HolterRecord[]>([]);
+  const [holterRecentDocs, setHolterRecentDocs] = useState<HolterRecord[]>([]);
+  const [delayedPendingDocs, setDelayedPendingDocs] = useState<DelayedTestRecord[]>([]);
+  const [delayedRecentDocs, setDelayedRecentDocs] = useState<DelayedTestRecord[]>([]);
 
   const handleListenerError = useCallback(
     (label: string, err: unknown) => {
@@ -298,11 +316,17 @@ export function WardDataProvider({ children }: { children: React.ReactNode }) {
         errorReportsLoadedRef.current = false;
         statsReportsLoadedRef.current = false;
         targetsLoadedRef.current = false;
+        consultationsFetchedRef.current = false;
+        archiveLoadedRef.current = false;
         quotaToastShownRef.current = false;
         setNeedFullDutyReports(false);
-        setNeedDailyVitals(false);
-        setNeedBgPatients(false);
-        setNeedBgRecordsToday(false);
+        setArchiveLoaded(false);
+        setArchiveLoading(false);
+        setDischargedArchive([]);
+        setHolterActiveDocs([]);
+        setHolterRecentDocs([]);
+        setDelayedPendingDocs([]);
+        setDelayedRecentDocs([]);
         setNewVitals([]);
         setRawPresentPatients([]);
         setCriticalPatients([]);
@@ -322,30 +346,28 @@ export function WardDataProvider({ children }: { children: React.ReactNode }) {
     return () => unsub();
   }, []);
 
+  const needDailyVitals =
+    currentView === 'daily_vitals' ||
+    currentView === 'present_patients' ||
+    currentView === 'critical_patients';
+  const needBgPatients =
+    currentView === 'blood_glucose' ||
+    currentView === 'present_patients' ||
+    currentView === 'critical_patients' ||
+    currentView === 'discharge' ||
+    isSearchOpen;
+  const needBgRecordsToday =
+    currentView === 'blood_glucose' || currentView === 'critical_patients';
+  const needRecentHolter =
+    currentView === 'holter_ha' || currentView === 'holter_ecg' || isSearchOpen;
+  const needAllDelayedTests = currentView === 'delayed_test';
+  const needConsultationsLive = currentView === 'consultation' || isSearchOpen;
+
   useEffect(() => {
     if (currentView === 'duty_report' || currentView === 'productivity') {
       setNeedFullDutyReports(true);
     }
-    if (
-      currentView === 'daily_vitals' ||
-      currentView === 'present_patients' ||
-      currentView === 'critical_patients'
-    ) {
-      setNeedDailyVitals(true);
-    }
-    if (
-      currentView === 'blood_glucose' ||
-      currentView === 'present_patients' ||
-      currentView === 'critical_patients' ||
-      currentView === 'discharge' ||
-      isSearchOpen
-    ) {
-      setNeedBgPatients(true);
-    }
-    if (currentView === 'blood_glucose' || currentView === 'critical_patients') {
-      setNeedBgRecordsToday(true);
-    }
-  }, [currentView, isSearchOpen]);
+  }, [currentView]);
 
   // Global keyboard shortcut Ctrl+K / Cmd+K
   useEffect(() => {
@@ -406,16 +428,7 @@ export function WardDataProvider({ children }: { children: React.ReactNode }) {
       )
     );
 
-    // 3. holter_records (HA & ECG): always load all 'Chưa lắp' / 'Đang lắp' + 60 most recent records by scheduledDate
-    let holterActiveDocs: HolterRecord[] = [];
-    let holterRecentDocs: HolterRecord[] = [];
-    const syncMergedHolter = () => {
-      const merged = new Map<string, HolterRecord>();
-      holterRecentDocs.forEach((r) => merged.set(r.id, r));
-      holterActiveDocs.forEach((r) => merged.set(r.id, r));
-      setHolterRecords(Array.from(merged.values()));
-    };
-
+    // 3. holter_records (HA & ECG): eager listener ONLY for active 'Chưa lắp' / 'Đang lắp' (recent 60 loads lazily on holter views)
     unsubs.push(
       onSnapshot(
         query(
@@ -424,23 +437,9 @@ export function WardDataProvider({ children }: { children: React.ReactNode }) {
           limit(50)
         ),
         (snap) => {
-          holterActiveDocs = snap.docs.map((d) => ({ ...(d.data() as HolterRecord), id: d.id }));
-          syncMergedHolter();
-          markCoreLoaded('holter_records');
-        },
-        (err) => {
-          handleListenerError('holter_records', err);
-          markCoreLoaded('holter_records');
-        }
-      )
-    );
-
-    unsubs.push(
-      onSnapshot(
-        query(collection(db, 'holter_records'), orderBy('scheduledDate', 'desc'), limit(60)),
-        (snap) => {
-          holterRecentDocs = snap.docs.map((d) => ({ ...(d.data() as HolterRecord), id: d.id }));
-          syncMergedHolter();
+          setHolterActiveDocs(
+            snap.docs.map((d) => ({ ...(d.data() as HolterRecord), id: d.id }))
+          );
           markCoreLoaded('holter_records');
         },
         (err) => {
@@ -464,18 +463,17 @@ export function WardDataProvider({ children }: { children: React.ReactNode }) {
       )
     );
 
-    // 5. consultations
-    unsubs.push(
-      onSnapshot(
-        query(collection(db, 'consultations'), orderBy('date', 'desc'), limit(40)),
-        (snap) => {
+    // 5. consultations: one-time bounded read for Dashboard badge (live onSnapshot attaches only on consultation view / search)
+    if (!consultationsFetchedRef.current) {
+      getDocs(query(collection(db, 'consultations'), orderBy('date', 'desc'), limit(40)))
+        .then((snap) => {
+          consultationsFetchedRef.current = true;
           setConsultations(
             snap.docs.map((d) => ({ ...(d.data() as Consultation), id: d.id }))
           );
-        },
-        (err) => handleListenerError('consultations', err)
-      )
-    );
+        })
+        .catch((err) => handleListenerError('consultations', err));
+    }
 
     // 6. discharge_records
     unsubs.push(
@@ -494,12 +492,16 @@ export function WardDataProvider({ children }: { children: React.ReactNode }) {
       )
     );
 
-    // 7. delayed_test_records
+    // 7. delayed_test_records: eager listener ONLY for pending 'Chưa trả' (full recent list loads lazily on delayed_test view)
     unsubs.push(
       onSnapshot(
-        query(collection(db, 'delayed_test_records'), orderBy('createdAt', 'desc'), limit(40)),
+        query(
+          collection(db, 'delayed_test_records'),
+          where('status', '==', 'Chưa trả'),
+          limit(40)
+        ),
         (snap) => {
-          setDelayedTests(
+          setDelayedPendingDocs(
             snap.docs.map((d) => ({ ...(d.data() as DelayedTestRecord), id: d.id }))
           );
         },
@@ -560,7 +562,73 @@ export function WardDataProvider({ children }: { children: React.ReactNode }) {
     return () => unsub();
   }, [isAuthReady, needFullDutyReports, handleListenerError]);
 
-  // Lazy-attach daily_vital_signs only when needed
+  // Merge active + lazily-loaded recent Holter docs
+  useEffect(() => {
+    const merged = new Map<string, HolterRecord>();
+    holterRecentDocs.forEach((r) => merged.set(r.id, r));
+    holterActiveDocs.forEach((r) => merged.set(r.id, r));
+    setHolterRecords(Array.from(merged.values()));
+  }, [holterActiveDocs, holterRecentDocs]);
+
+  // Merge pending + lazily-loaded recent delayed tests
+  useEffect(() => {
+    const merged = new Map<string, DelayedTestRecord>();
+    delayedRecentDocs.forEach((r) => merged.set(r.id, r));
+    delayedPendingDocs.forEach((r) => merged.set(r.id, r));
+    setDelayedTests(
+      Array.from(merged.values()).sort((a, b) =>
+        (b.createdAt || '').localeCompare(a.createdAt || '')
+      )
+    );
+  }, [delayedPendingDocs, delayedRecentDocs]);
+
+  // Attach recent holter_records only while viewing Holter pages or searching
+  useEffect(() => {
+    if (!isAuthReady || !needRecentHolter) return;
+    const unsub = onSnapshot(
+      query(collection(db, 'holter_records'), orderBy('scheduledDate', 'desc'), limit(60)),
+      (snap) => {
+        setHolterRecentDocs(
+          snap.docs.map((d) => ({ ...(d.data() as HolterRecord), id: d.id }))
+        );
+      },
+      (err) => handleListenerError('holter_records', err)
+    );
+    return () => unsub();
+  }, [isAuthReady, needRecentHolter, handleListenerError]);
+
+  // Attach full delayed_test_records only while viewing delayed_test page
+  useEffect(() => {
+    if (!isAuthReady || !needAllDelayedTests) return;
+    const unsub = onSnapshot(
+      query(collection(db, 'delayed_test_records'), orderBy('createdAt', 'desc'), limit(60)),
+      (snap) => {
+        setDelayedRecentDocs(
+          snap.docs.map((d) => ({ ...(d.data() as DelayedTestRecord), id: d.id }))
+        );
+      },
+      (err) => handleListenerError('delayed_test_records', err)
+    );
+    return () => unsub();
+  }, [isAuthReady, needAllDelayedTests, handleListenerError]);
+
+  // Attach live consultations listener only while viewing consultation page or searching
+  useEffect(() => {
+    if (!isAuthReady || !needConsultationsLive) return;
+    const unsub = onSnapshot(
+      query(collection(db, 'consultations'), orderBy('date', 'desc'), limit(40)),
+      (snap) => {
+        consultationsFetchedRef.current = true;
+        setConsultations(
+          snap.docs.map((d) => ({ ...(d.data() as Consultation), id: d.id }))
+        );
+      },
+      (err) => handleListenerError('consultations', err)
+    );
+    return () => unsub();
+  }, [isAuthReady, needConsultationsLive, handleListenerError]);
+
+  // Lazy-attach daily_vital_signs only while on views that need it (detaches on exit, keeping cached data)
   useEffect(() => {
     if (!isAuthReady || !needDailyVitals) return;
     const unsub = onSnapshot(
@@ -575,7 +643,7 @@ export function WardDataProvider({ children }: { children: React.ReactNode }) {
     return () => unsub();
   }, [isAuthReady, needDailyVitals, handleListenerError]);
 
-  // Lazy-attach bg_patients only when needed
+  // Lazy-attach bg_patients only while on views that need it (detaches on exit, keeping cached data)
   useEffect(() => {
     if (!isAuthReady || !needBgPatients) return;
     const unsub = onSnapshot(
@@ -588,7 +656,7 @@ export function WardDataProvider({ children }: { children: React.ReactNode }) {
     return () => unsub();
   }, [isAuthReady, needBgPatients, handleListenerError]);
 
-  // Lazy-attach bg_records (today) only when needed
+  // Lazy-attach bg_records (today) only while on views that need it
   useEffect(() => {
     if (!isAuthReady || !needBgRecordsToday) return;
     const todayStr = format(new Date(), 'yyyy-MM-dd');
@@ -783,11 +851,43 @@ export function WardDataProvider({ children }: { children: React.ReactNode }) {
           dismissed.add(matchedActive.sourceNewVitalId);
           dismissedChanged = true;
         }
-        deleteDoc(doc(db, 'present_patients', matchedActive.id)).catch((err) => {
-          purgingIdsRef.current.delete(matchedActive.id);
-          reconciledDischargeIdsRef.current.delete(d.id);
-          console.error('Failed to reconcile-purge discharged present patient:', err);
-        });
+        const disp: PresentDisposition = d.disposition || 'discharge';
+        const stamp = (schedStr || d.createdAt || nowIso).replace(/[^a-zA-Z0-9]/g, '').slice(0, 16) || 'x';
+        const archiveId = `${matchedActive.id}_${stamp}`;
+        const archivePayload: Record<string, any> = {
+          sourcePresentId: matchedActive.id,
+          patientName: matchedActive.patientName,
+          room: matchedActive.room || '',
+          disposition: disp,
+          archivedAt: nowIso,
+          archivedDate: format(now, 'yyyy-MM-dd'),
+        };
+        if (matchedActive.birthYear) archivePayload.birthYear = matchedActive.birthYear;
+        if (matchedActive.age) archivePayload.age = matchedActive.age;
+        if (d.doctor?.trim() || matchedActive.doctor) {
+          archivePayload.doctor = d.doctor?.trim() || matchedActive.doctor;
+        }
+        if (matchedActive.diagnosis) archivePayload.diagnosis = matchedActive.diagnosis;
+        if (matchedActive.note) archivePayload.note = matchedActive.note;
+        if (matchedActive.admittedAt) archivePayload.admittedAt = matchedActive.admittedAt;
+        if (d.createdAt) archivePayload.dischargedAt = d.createdAt;
+        if (d.transferTo?.trim()) archivePayload.transferTo = d.transferTo.trim();
+
+        setDoc(doc(db, 'discharged_archive', archiveId), archivePayload, { merge: true })
+          .then(() => {
+            if (archiveLoadedRef.current) {
+              setDischargedArchive((prev) => [
+                { ...(archivePayload as DischargedArchiveRecord), id: archiveId },
+                ...prev.filter((item) => item.id !== archiveId),
+              ]);
+            }
+            return deleteDoc(doc(db, 'present_patients', matchedActive.id));
+          })
+          .catch((err) => {
+            purgingIdsRef.current.delete(matchedActive.id);
+            reconciledDischargeIdsRef.current.delete(d.id);
+            console.error('Failed to reconcile-archive discharged present patient:', err);
+          });
       } else {
         const disp: PresentDisposition = d.disposition || 'discharge';
         const patch: Record<string, any> = {
@@ -822,7 +922,7 @@ export function WardDataProvider({ children }: { children: React.ReactNode }) {
     doesDischargeMatchPresent,
   ]);
 
-  // Auto-purge discharged/transferred patients as soon as their scheduled removal time passes
+  // Auto-purge discharged/transferred patients as soon as their scheduled removal time passes (archiving first so readmission lookup stays safe)
   useEffect(() => {
     if (!isAuthReady || rawPresentPatients.length === 0) return;
     const now = new Date(nowTick);
@@ -831,6 +931,8 @@ export function WardDataProvider({ children }: { children: React.ReactNode }) {
     );
     if (expired.length === 0) return;
 
+    const nowIso = now.toISOString();
+    const todayStr = format(now, 'yyyy-MM-dd');
     const dismissed = readDismissedNvIds();
     let dismissedChanged = false;
     expired.forEach((p) => {
@@ -845,12 +947,44 @@ export function WardDataProvider({ children }: { children: React.ReactNode }) {
     }
 
     Promise.all(
-      expired.map((p) =>
-        deleteDoc(doc(db, 'present_patients', p.id)).catch((err) => {
-          purgingIdsRef.current.delete(p.id);
-          console.error('Failed to auto-purge present patient:', err);
-        })
-      )
+      expired.map((p) => {
+        const stamp = (p.removeAt || p.dischargedAt || p.admittedAt || todayStr)
+          .replace(/[^a-zA-Z0-9]/g, '')
+          .slice(0, 16) || 'x';
+        const archiveId = `${p.id}_${stamp}`;
+        const archivePayload: Record<string, any> = {
+          sourcePresentId: p.id,
+          patientName: p.patientName,
+          room: p.room || '',
+          disposition: p.disposition || 'discharge',
+          archivedAt: nowIso,
+          archivedDate: todayStr,
+        };
+        if (p.birthYear) archivePayload.birthYear = p.birthYear;
+        if (p.age) archivePayload.age = p.age;
+        if (p.doctor) archivePayload.doctor = p.doctor;
+        if (p.diagnosis) archivePayload.diagnosis = p.diagnosis;
+        if (p.note) archivePayload.note = p.note;
+        if (p.transferTo) archivePayload.transferTo = p.transferTo;
+        if (p.transferReason) archivePayload.transferReason = p.transferReason;
+        if (p.admittedAt) archivePayload.admittedAt = p.admittedAt;
+        if (p.dischargedAt) archivePayload.dischargedAt = p.dischargedAt;
+
+        return setDoc(doc(db, 'discharged_archive', archiveId), archivePayload, { merge: true })
+          .then(() => {
+            if (archiveLoadedRef.current) {
+              setDischargedArchive((prev) => [
+                { ...(archivePayload as DischargedArchiveRecord), id: archiveId },
+                ...prev.filter((item) => item.id !== archiveId),
+              ]);
+            }
+            return deleteDoc(doc(db, 'present_patients', p.id));
+          })
+          .catch((err) => {
+            purgingIdsRef.current.delete(p.id);
+            console.error('Failed to auto-archive & purge present patient:', err);
+          });
+      })
     );
   }, [isAuthReady, rawPresentPatients, nowTick, isPresentExpiredEffective]);
 
@@ -1099,6 +1233,9 @@ export function WardDataProvider({ children }: { children: React.ReactNode }) {
     if (record.doctor?.trim()) clean.doctor = record.doctor.trim();
     if (record.diagnosis?.trim()) clean.diagnosis = record.diagnosis.trim();
     if (record.phone?.trim()) clean.phone = record.phone.trim();
+    const actor = getActorLabel();
+    clean.updatedAt = new Date().toISOString();
+    if (actor) clean.updatedBy = actor;
     await setDoc(doc(db, 'new_vs_records', record.id), clean);
 
     // Non-destructively sync into existing duty report(s) for the same 7h-7h clinical shift
@@ -1193,6 +1330,8 @@ export function WardDataProvider({ children }: { children: React.ReactNode }) {
       createdAt: existing?.createdAt || nowIso,
       updatedAt: nowIso,
     };
+    const actor = getActorLabel();
+    if (actor) clean.updatedBy = actor;
     const sourceVitalId = data.sourceNewVitalId || existing?.sourceNewVitalId;
     if (sourceVitalId) clean.sourceNewVitalId = sourceVitalId;
     if (data.birthYear?.trim()) clean.birthYear = data.birthYear.trim();
@@ -1598,6 +1737,7 @@ export function WardDataProvider({ children }: { children: React.ReactNode }) {
       transferAt: deleteField(),
       transferReportSyncedDate: deleteField(),
       updatedAt: new Date().toISOString(),
+      ...(getActorLabel() ? { updatedBy: getActorLabel() } : {}),
     });
   };
 
@@ -1663,15 +1803,19 @@ export function WardDataProvider({ children }: { children: React.ReactNode }) {
     existing?: CriticalPatient | null,
     targetId?: string
   ) => {
-    const payload = {
+    const nowIso = new Date().toISOString();
+    const actor = getActorLabel();
+    const payload: Record<string, any> = {
       patientName: data.patientName.trim(),
       age: data.age.trim(),
       room: data.room.trim(),
       doctor: data.doctor.trim(),
       diagnosis: data.diagnosis.trim(),
       note: data.note.trim(),
-      createdAt: existing ? existing.createdAt : new Date().toISOString(),
+      createdAt: existing ? existing.createdAt : nowIso,
+      updatedAt: nowIso,
     };
+    if (actor) payload.updatedBy = actor;
     const docId = existing?.id || targetId || doc(collection(db, 'critical_patients')).id;
     await setDoc(doc(db, 'critical_patients', docId), payload, { merge: !existing });
   };
@@ -1760,6 +1904,62 @@ export function WardDataProvider({ children }: { children: React.ReactNode }) {
     setErrorReports((prev) => prev.filter((r) => r.id !== id));
   };
 
+  const loadDischargedArchive = useCallback(
+    async (force = false) => {
+      if (!isAuthReady) return;
+      if (archiveLoadedRef.current && !force) return;
+      setArchiveLoading(true);
+      try {
+        const snap = await getDocs(
+          query(collection(db, 'discharged_archive'), orderBy('archivedAt', 'desc'), limit(120))
+        );
+        const list = snap.docs.map((d) => ({
+          ...(d.data() as DischargedArchiveRecord),
+          id: d.id,
+        }));
+        archiveLoadedRef.current = true;
+        setArchiveLoaded(true);
+        setDischargedArchive(list);
+      } catch (err) {
+        handleListenerError('discharged_archive', err);
+      } finally {
+        setArchiveLoading(false);
+      }
+    },
+    [isAuthReady, handleListenerError]
+  );
+
+  const readmitFromArchive = async (
+    record: DischargedArchiveRecord,
+    overrides?: { room?: string; doctor?: string }
+  ): Promise<string> => {
+    const now = new Date();
+    const nowIso = now.toISOString();
+    const payload: Record<string, any> = {
+      patientName: record.patientName.trim(),
+      room: (overrides?.room !== undefined ? overrides.room : record.room || '').trim(),
+      status: 'active',
+      admittedAt: format(now, "yyyy-MM-dd'T'HH:mm"),
+      createdAt: nowIso,
+      updatedAt: nowIso,
+    };
+    if (record.birthYear?.trim()) payload.birthYear = record.birthYear.trim();
+    if (record.age?.trim()) payload.age = record.age.trim();
+    const finalDoctor = (
+      overrides?.doctor !== undefined ? overrides.doctor : record.doctor || ''
+    ).trim();
+    if (finalDoctor) payload.doctor = finalDoctor;
+    if (record.diagnosis?.trim()) payload.diagnosis = record.diagnosis.trim();
+    if (record.note?.trim()) payload.note = record.note.trim();
+
+    try {
+      const ref = await addDoc(collection(db, 'present_patients'), payload);
+      return ref.id;
+    } catch (error) {
+      handleFirestoreError(error, OperationType.CREATE, 'present_patients');
+    }
+  };
+
   return (
     <WardDataContext.Provider
       value={{
@@ -1791,6 +1991,9 @@ export function WardDataProvider({ children }: { children: React.ReactNode }) {
         consultations,
         discharges,
         delayedTests,
+        dischargedArchive,
+        archiveLoaded,
+        archiveLoading,
         statsReports,
         targets,
         errorReports,
@@ -1806,6 +2009,8 @@ export function WardDataProvider({ children }: { children: React.ReactNode }) {
         revertPresentDischargeByRecord,
         deletePresentPatient,
         syncNewPatientsToPresent,
+        loadDischargedArchive,
+        readmitFromArchive,
         saveCriticalPatient,
         deleteCriticalPatient,
         addStatsReport,

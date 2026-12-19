@@ -1,8 +1,11 @@
 import React, { useEffect, useMemo, useState } from 'react';
-import { addHours, format, parseISO } from 'date-fns';
-import { ArrowRight } from 'lucide-react';
+import { addHours, differenceInMinutes, format, parseISO } from 'date-fns';
+import { doc, updateDoc } from 'firebase/firestore';
+import { AlertTriangle, ArrowRight, Check } from 'lucide-react';
+import { db } from '../firebase';
 import { useWardData } from '../context/WardDataContext';
 import { useSettings } from '../context/SettingsContext';
+import { useToast } from '../context/ToastContext';
 import { HolterRecord } from '../types';
 
 function safeParseDate(iso?: string): Date | null {
@@ -92,8 +95,10 @@ function calculateHolterStats(records: HolterRecord[], totalMachines: number, no
 export default function HolterQuickPanel() {
   const { haRecords, ecgRecords, navigateTo } = useWardData();
   const { haMachines, ecgMachines } = useSettings();
+  const { showToast } = useToast();
 
   const [nowTick, setNowTick] = useState(() => Date.now());
+  const [completingId, setCompletingId] = useState<string | null>(null);
 
   useEffect(() => {
     const id = window.setInterval(() => setNowTick(Date.now()), 60000);
@@ -110,6 +115,36 @@ export default function HolterQuickPanel() {
     () => calculateHolterStats(ecgRecords, ecgMachines, now),
     [ecgRecords, ecgMachines, now]
   );
+
+  const overdueRecords = useMemo(() => {
+    const all = [...haRecords, ...ecgRecords];
+    return all
+      .filter((r) => {
+        if (r.status !== 'Đang lắp') return false;
+        const start = safeParseDate(r.scheduledDate);
+        if (!start) return false;
+        return now.getTime() >= addHours(start, 24).getTime();
+      })
+      .map((r) => {
+        const start = safeParseDate(r.scheduledDate)!;
+        const overdueMins = Math.max(0, differenceInMinutes(now, addHours(start, 24)));
+        return { record: r, overdueMins };
+      })
+      .sort((a, b) => b.overdueMins - a.overdueMins);
+  }, [haRecords, ecgRecords, now]);
+
+  const handleQuickRemove = async (rec: HolterRecord) => {
+    setCompletingId(rec.id);
+    try {
+      await updateDoc(doc(db, 'holter_records', rec.id), { status: 'Đã tháo' });
+      showToast(`Đã xác nhận tháo Holter ${rec.type} cho ${rec.patientName}.`);
+    } catch (err) {
+      console.error(err);
+      showToast('Không thể cập nhật trạng thái Holter.', 'error');
+    } finally {
+      setCompletingId(null);
+    }
+  };
 
   const renderNextFree = (value: string) => {
     if (value === 'Sẵn sàng') {
@@ -241,6 +276,47 @@ export default function HolterQuickPanel() {
             </tbody>
           </table>
         </div>
+
+      {/* Overdue Removal Alert Strip */}
+      {overdueRecords.length > 0 && (
+        <div className="px-4 py-2.5 border-t border-rose-200 dark:border-rose-900/60 bg-rose-50/90 dark:bg-rose-950/30 space-y-1.5">
+          <div className="flex items-center gap-1.5 text-xs font-bold text-rose-700 dark:text-rose-300">
+            <AlertTriangle className="w-3.5 h-3.5 shrink-0" />
+            <span>{overdueRecords.length} máy quá giờ tháo (24h)</span>
+          </div>
+          <div className="space-y-1">
+            {overdueRecords.slice(0, 3).map(({ record, overdueMins }) => {
+              const hours = Math.floor(overdueMins / 60);
+              const mins = overdueMins % 60;
+              const label = hours > 0 ? `quá ${hours}g${mins > 0 ? `${mins}p` : ''}` : `quá ${mins}p`;
+              return (
+                <div
+                  key={record.id}
+                  className="flex items-center justify-between gap-2 text-xs text-rose-900 dark:text-rose-100"
+                >
+                  <button
+                    type="button"
+                    onClick={() => navigateTo(record.type === 'ECG' ? 'holter_ecg' : 'holter_ha')}
+                    className="min-w-0 truncate text-left hover:underline"
+                  >
+                    <span className="font-semibold">{record.type}</span> · {record.patientName}{' '}
+                    <span className="text-rose-600 dark:text-rose-300 font-mono">({label})</span>
+                  </button>
+                  <button
+                    type="button"
+                    disabled={completingId === record.id}
+                    onClick={() => handleQuickRemove(record)}
+                    className="h-6 px-2 rounded-md bg-white dark:bg-slate-900 border border-rose-200 dark:border-rose-800 text-[11px] font-semibold text-rose-700 dark:text-rose-300 hover:bg-rose-100 dark:hover:bg-rose-900/40 inline-flex items-center gap-1 shrink-0 disabled:opacity-50"
+                  >
+                    <Check className="w-3 h-3" />
+                    <span>Đã tháo</span>
+                  </button>
+                </div>
+              );
+            })}
+          </div>
+        </div>
+      )}
 
       {/* Footer Quick Links */}
       <div className="px-5 py-2.5 border-t border-slate-100 dark:border-slate-800 flex items-center justify-between text-xs">
