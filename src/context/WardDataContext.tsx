@@ -14,6 +14,7 @@ import {
   setDoc,
   updateDoc,
   where,
+  writeBatch,
 } from 'firebase/firestore';
 import { addDays, format, parseISO } from 'date-fns';
 import { auth, db, handleFirestoreError, OperationType } from '../firebase';
@@ -249,6 +250,8 @@ export function WardDataProvider({ children }: { children: React.ReactNode }) {
   const consultationsFetchedRef = useRef(false);
   const archiveLoadedRef = useRef(false);
   const quotaToastShownRef = useRef(false);
+  const bgPatientsRef = useRef<BGPatient[]>([]);
+  const needBgPatientsRef = useRef(false);
   const [needFullDutyReports, setNeedFullDutyReports] = useState(false);
   const [archiveLoaded, setArchiveLoaded] = useState(false);
   const [archiveLoading, setArchiveLoading] = useState(false);
@@ -356,6 +359,14 @@ export function WardDataProvider({ children }: { children: React.ReactNode }) {
     currentView === 'critical_patients' ||
     currentView === 'discharge' ||
     isSearchOpen;
+
+  useEffect(() => {
+    bgPatientsRef.current = bgPatients;
+  }, [bgPatients]);
+
+  useEffect(() => {
+    needBgPatientsRef.current = needBgPatients;
+  }, [needBgPatients]);
   const needBgRecordsToday =
     currentView === 'blood_glucose' || currentView === 'critical_patients';
   const needRecentHolter =
@@ -883,6 +894,7 @@ export function WardDataProvider({ children }: { children: React.ReactNode }) {
             }
             return deleteDoc(doc(db, 'present_patients', matchedActive.id));
           })
+          .then(() => cleanupBloodGlucoseForPresent(matchedActive, rawPresentPatients))
           .catch((err) => {
             purgingIdsRef.current.delete(matchedActive.id);
             reconciledDischargeIdsRef.current.delete(d.id);
@@ -980,6 +992,7 @@ export function WardDataProvider({ children }: { children: React.ReactNode }) {
             }
             return deleteDoc(doc(db, 'present_patients', p.id));
           })
+          .then(() => cleanupBloodGlucoseForPresent(p, rawPresentPatients))
           .catch((err) => {
             purgingIdsRef.current.delete(p.id);
             console.error('Failed to auto-archive & purge present patient:', err);
@@ -1741,6 +1754,126 @@ export function WardDataProvider({ children }: { children: React.ReactNode }) {
     });
   };
 
+  const cleanupBloodGlucoseForPresent = useCallback(
+    async (target: PresentPatient, allPresent: PresentPatient[]) => {
+      try {
+        const targetNorm = normalizeName(target.patientName);
+        if (!targetNorm) return;
+        const targetRoom = (target.room || '').trim().toLowerCase();
+        const removeMs = target.removeAt ? new Date(target.removeAt).getTime() : NaN;
+
+        const linkedRecSnap = await getDocs(
+          query(collection(db, 'bg_records'), where('presentPatientId', '==', target.id), limit(150))
+        );
+        const recIdsToDelete = new Set<string>();
+        const linkedPatientIds = new Set<string>();
+        linkedRecSnap.docs.forEach((d) => {
+          recIdsToDelete.add(d.id);
+          const pid = String((d.data() as BGRecord).patientId || '').trim();
+          if (pid) linkedPatientIds.add(pid);
+        });
+
+        let candidateBgPatients: BGPatient[] = [];
+        const cachedBg = bgPatientsRef.current;
+        if (needBgPatientsRef.current && cachedBg.length > 0 && cachedBg.length < 100) {
+          candidateBgPatients = cachedBg.filter(
+            (bp) => linkedPatientIds.has(bp.id) || normalizeName(bp.name) === targetNorm
+          );
+        } else {
+          const exactSnap = await getDocs(
+            query(
+              collection(db, 'bg_patients'),
+              where('name', '==', target.patientName.trim()),
+              limit(10)
+            )
+          );
+          candidateBgPatients = exactSnap.docs.map((d) => ({
+            ...(d.data() as BGPatient),
+            id: d.id,
+          }));
+        }
+        // If linked patientId exists with a different name/casing or beyond cached limit, fetch it directly
+        const missingIds = Array.from(linkedPatientIds).filter(
+          (pid) => !candidateBgPatients.some((bp) => bp.id === pid)
+        );
+        if (missingIds.length > 0) {
+          const extras = await Promise.all(
+            missingIds.slice(0, 5).map((pid) => getDoc(doc(db, 'bg_patients', pid)))
+          );
+          extras.forEach((snap) => {
+            if (snap.exists()) {
+              candidateBgPatients.push({ ...(snap.data() as BGPatient), id: snap.id });
+            }
+          });
+        }
+
+        const otherActiveSameName = allPresent.filter(
+          (p) =>
+            p.id !== target.id &&
+            p.status === 'active' &&
+            normalizeName(p.patientName) === targetNorm
+        );
+
+        const bgIdsToDelete = new Set<string>();
+        candidateBgPatients.forEach((bp) => {
+          if (linkedPatientIds.has(bp.id)) {
+            bgIdsToDelete.add(bp.id);
+            return;
+          }
+          const bpRoom = (bp.room || '').trim().toLowerCase();
+          if (!isNaN(removeMs) && bp.createdAt) {
+            const bpCreatedMs = new Date(bp.createdAt).getTime();
+            if (!isNaN(bpCreatedMs) && bpCreatedMs > removeMs) return;
+          }
+          if (otherActiveSameName.length > 0) {
+            const matchesOtherActive = otherActiveSameName.some(
+              (other) => !bpRoom || (other.room || '').trim().toLowerCase() === bpRoom
+            );
+            if (matchesOtherActive) return;
+            if (targetRoom && bpRoom && bpRoom !== targetRoom) return;
+          } else if (candidateBgPatients.length > 1 && targetRoom && bpRoom && bpRoom !== targetRoom) {
+            return;
+          }
+          bgIdsToDelete.add(bp.id);
+        });
+
+        await Promise.all(
+          Array.from(bgIdsToDelete).map(async (bgId) => {
+            const snap = await getDocs(
+              query(collection(db, 'bg_records'), where('patientId', '==', bgId), limit(200))
+            );
+            snap.docs.forEach((d) => recIdsToDelete.add(d.id));
+          })
+        );
+
+        const ops: { col: 'bg_records' | 'bg_patients'; id: string }[] = [
+          ...Array.from(recIdsToDelete).map((id) => ({ col: 'bg_records' as const, id })),
+          ...Array.from(bgIdsToDelete).map((id) => ({ col: 'bg_patients' as const, id })),
+        ];
+
+        for (let i = 0; i < ops.length; i += 400) {
+          const batch = writeBatch(db);
+          ops.slice(i, i + 400).forEach((op) => {
+            batch.delete(doc(db, op.col, op.id));
+          });
+          await batch.commit();
+        }
+
+        if (bgIdsToDelete.size > 0) {
+          setBgPatients((prev) => prev.filter((bp) => !bgIdsToDelete.has(bp.id)));
+        }
+        if (recIdsToDelete.size > 0 || bgIdsToDelete.size > 0) {
+          setBgRecordsToday((prev) =>
+            prev.filter((r) => !recIdsToDelete.has(r.id) && !bgIdsToDelete.has(r.patientId))
+          );
+        }
+      } catch (err) {
+        console.error('Cleanup blood glucose for discharged patient error:', err);
+      }
+    },
+    []
+  );
+
   const deletePresentPatient = async (id: string) => {
     const target = rawPresentPatients.find((p) => p.id === id);
     if (target?.sourceNewVitalId) {
@@ -1750,6 +1883,9 @@ export function WardDataProvider({ children }: { children: React.ReactNode }) {
     }
     try {
       await deleteDoc(doc(db, 'present_patients', id));
+      if (target && target.status === 'discharged') {
+        await cleanupBloodGlucoseForPresent(target, rawPresentPatients);
+      }
     } catch (error) {
       handleFirestoreError(error, OperationType.DELETE, `present_patients/${id}`);
     }
